@@ -46,3 +46,7 @@ docs/       vision, process, milestones, adr, playbooks, security
 ## Commands
 
 Filled in as the stack lands (issues for CI, compose, platform, agent skeleton).
+
+- CI: `.github/workflows/ci.yml`; `ci-ok` is the required check. Go/Rust jobs skip until `backend/go.mod` / `agent/Cargo.toml` exist.
+- Secret scan locally: `go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact .`
+- Lint workflows: `go run github.com/rhysd/actionlint/cmd/actionlint@latest`

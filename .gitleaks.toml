@@ -1,0 +1,9 @@
+title = "dolen gitleaks config"
+
+[extend]
+useDefault = true
+
+# SOPS-encrypted files are the only place secrets may live (see CLAUDE.md).
+[[allowlists]]
+description = "SOPS-encrypted secrets"
+paths = ['''^deploy/secrets/.*\.enc\.yaml$''']
