@@ -36,7 +36,7 @@ const (
 func startPostgres(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
-	ctr, err := postgres.Run(ctx, "postgres:17-alpine",
+	ctr, err := postgres.Run(ctx, "postgres:19.0-alpine",
 		postgres.WithDatabase("dolen_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test-only"),
@@ -123,14 +123,15 @@ func publish(t *testing.T, cm *autopaho.ConnectionManager, topic, payload string
 	}
 }
 
-// newMsgID returns a random lowercase UUID (v4 layout).
+// newMsgID returns a random lowercase UUID with the v7 version and variant
+// bits, which is all the contract checks (ADR 0005).
 func newMsgID(t *testing.T) string {
 	t.Helper()
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		t.Fatal(err)
 	}
-	b[6] = b[6]&0x0f | 0x40
+	b[6] = b[6]&0x0f | 0x70
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

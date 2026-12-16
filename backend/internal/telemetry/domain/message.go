@@ -17,8 +17,9 @@ import (
 const MaxPayloadBytes = 4096
 
 var (
-	// msgIDPattern is msg_id from the envelope schema: a lowercase UUID.
-	msgIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	// msgIDPattern is msg_id from the envelope schema: a lowercase UUIDv7
+	// (ADR 0005).
+	msgIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	// utcPattern is utcTimestamp from the envelope schema.
 	utcPattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
 )
@@ -177,7 +178,7 @@ func (w *wire) envelope(t Topic, receivedAt time.Time) (Envelope, error) {
 	case w.HubID == nil || *w.HubID != t.HubID:
 		return Envelope{}, invalid("hub_id is missing or does not match topic")
 	case w.MsgID == nil || !msgIDPattern.MatchString(*w.MsgID):
-		return Envelope{}, invalid("msg_id is not a lowercase UUID")
+		return Envelope{}, invalid("msg_id is not a lowercase UUIDv7")
 	}
 	ts, err := parseUTC(w.TS, "ts")
 	if err != nil {

@@ -28,7 +28,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
 
-	ctr, err := postgres.Run(ctx, "postgres:17-alpine",
+	ctr, err := postgres.Run(ctx, "postgres:19.0-alpine",
 		postgres.WithDatabase("dolen_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test-only"),

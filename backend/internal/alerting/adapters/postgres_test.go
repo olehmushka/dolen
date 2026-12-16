@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,9 @@ import (
 	"github.com/olehmushka/dolen/backend/internal/platform"
 )
 
+// uuidV7 is the shape of ids from Postgres uuidv7() (ADR 0005).
+var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
 var t0 = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
 // newTestPool starts a throwaway Postgres with the real migrations. It skips
@@ -24,7 +28,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
-	ctr, err := postgres.Run(ctx, "postgres:17-alpine",
+	ctr, err := postgres.Run(ctx, "postgres:19.0-alpine",
 		postgres.WithDatabase("dolen_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test-only"),
@@ -72,8 +76,16 @@ func TestPostgresRepositoryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(open) != 2 || open[0].Kind != domain.KindInternetDown || open[0].Cause != domain.CauseChecksFailing ||
-		!open[0].OpenedAt.Equal(t0) || open[1].NodeID != "node-01" || open[0].ID == 0 {
+		!open[0].OpenedAt.Equal(t0) || open[1].NodeID != "node-01" {
 		t.Fatalf("open = %+v", open)
+	}
+	for _, a := range open {
+		if !uuidV7.MatchString(a.ID) {
+			t.Fatalf("alert id %q is not a UUIDv7", a.ID)
+		}
+	}
+	if open[0].ID == open[1].ID {
+		t.Fatalf("duplicate alert ids %q", open[0].ID)
 	}
 
 	// Resolving before opened_at is clamped; a second resolve finds nothing.

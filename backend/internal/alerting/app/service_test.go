@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -48,7 +49,7 @@ func (r *memRepo) Open(_ context.Context, a domain.Alert) (bool, error) {
 	if r.find(a.Kind, a.HubID, a.NodeID) >= 0 {
 		return false, nil
 	}
-	a.ID = int64(len(r.alerts) + 1)
+	a.ID = fmt.Sprintf("019b2a40-0000-7000-8000-%012d", len(r.alerts)+1)
 	r.alerts = append(r.alerts, a)
 	return true, nil
 }
