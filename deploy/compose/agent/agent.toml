@@ -1,0 +1,8 @@
+# Dev config for the agent in the local Compose stack. No credentials here:
+# MQTT_USER / MQTT_PASSWORD come from .env through the environment.
+hub_id = "hub-dev"
+heartbeat_interval_s = 10
+
+[mqtt]
+host = "mosquitto"
+port = 1883

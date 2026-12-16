@@ -3,16 +3,16 @@
 COMPOSE ?= docker compose -f deploy/compose/compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help up down logs test
+.PHONY: help up down logs test agent-aarch64
 
 help: ## List targets
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-6s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
 .env:
 	cp .env.example .env
 	@echo "Created .env from .env.example (dev-only credentials)."
 
-up: .env ## Build and start Postgres, Mosquitto and the backend, wait until healthy
+up: .env ## Build and start Postgres, Mosquitto, the backend and the agent
 	$(COMPOSE) up -d --build --wait
 
 down: .env ## Stop the stack (V=1 also deletes its data volumes)
@@ -26,3 +26,6 @@ test: .env ## Validate compose and contracts; run Go and Rust tests once they ex
 	@if command -v uv >/dev/null; then uv run api/validate.py; else python3 api/validate.py; fi
 	@if [ -f backend/go.mod ]; then cd backend && go test ./...; else echo "skip go: no backend/go.mod"; fi
 	@if [ -f agent/Cargo.toml ]; then cd agent && cargo test --locked; else echo "skip rust: no agent/Cargo.toml"; fi
+
+agent-aarch64: ## Cross-build the agent for the Pi hub into agent/dist/ (Docker only)
+	DOCKER_BUILDKIT=1 docker build --target aarch64 --output type=local,dest=agent/dist agent

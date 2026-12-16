@@ -6,6 +6,7 @@ coverage.*
 
 # Rust
 /agent/target/
+/agent/dist/
 
 # Secrets: only SOPS-encrypted files are committed
 .env
