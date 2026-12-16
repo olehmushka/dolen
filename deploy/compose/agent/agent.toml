@@ -6,3 +6,18 @@ heartbeat_interval_s = 10
 [mqtt]
 host = "mosquitto"
 port = 1883
+
+# Public targets only: results are published as network_check.target.
+[checks]
+interval_s = 10
+timeout_ms = 2000
+ping = ["1.1.1.1", "9.9.9.9"]
+
+[[checks.dns]]
+name = "example.com"
+server = "1.1.1.1"
+
+[buffer]
+path = "/var/lib/dolen/agent/buffer.db"
+max_messages = 50000
+max_age_s = 604800
