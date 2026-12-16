@@ -129,6 +129,7 @@ func TestParseRejects(t *testing.T) {
 		{"fractional uptime", hbTopic, []byte(strings.Replace(string(hb("")), `"uptime_s":3600`, `"uptime_s":1.5`, 1))},
 		{"string uptime", hbTopic, []byte(strings.Replace(string(hb("")), `"uptime_s":3600`, `"uptime_s":"3600"`, 1))},
 		{"negative buffered", hbTopic, hb(`,"buffered":-3`)},
+		{"NUL in string", hbTopic, []byte(strings.Replace(string(hb("")), `"0.1.0"`, `"0.1\u0000"`, 1))},
 		{"latency missing", "dolen/v0/hub-a/network/check", nc("")},
 		{"latency negative", "dolen/v0/hub-a/network/check", nc(`,"latency_ms":-1`)},
 		{"latency string", "dolen/v0/hub-a/network/check", nc(`,"latency_ms":"1"`)},

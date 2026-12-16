@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -294,8 +295,12 @@ func nullableNonNegative(raw json.RawMessage, field string) (*float64, error) {
 func nonNegative(v float64) bool { return v >= 0 && !math.IsInf(v, 0) && !math.IsNaN(v) }
 
 // lengthIn counts characters (code points), as JSON Schema's minLength and
-// maxLength do.
+// maxLength do. It also refuses NUL, which Postgres text cannot store: such a
+// message is invalid input, not a storage failure to retry.
 func lengthIn(s string, lo, hi int) bool {
+	if strings.ContainsRune(s, 0) {
+		return false
+	}
 	n := utf8.RuneCountInString(s)
 	return n >= lo && n <= hi
 }
