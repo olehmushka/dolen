@@ -1,0 +1,10 @@
+{
+  "schema_version": "v0",
+  "kind": "power_outage",
+  "hub_id": "hub-7f3a9c",
+  "ts": "2026-12-16T10:04:00Z",
+  "msg_id": "019B2A3F-0000-7A00-8B00-000000000004",
+  "node_id": "node-01",
+  "state": "started",
+  "started_at": "2026-12-16T10:03:58Z"
+}

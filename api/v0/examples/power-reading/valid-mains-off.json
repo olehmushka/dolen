@@ -1,0 +1,10 @@
+{
+  "schema_version": "v0",
+  "kind": "power_reading",
+  "hub_id": "hub-7f3a9c",
+  "ts": "2026-12-16T10:04:00Z",
+  "msg_id": "019b2a3e-0000-7a00-8b00-000000000002",
+  "node_id": "node-01",
+  "mains_present": false,
+  "power_w": 0
+}

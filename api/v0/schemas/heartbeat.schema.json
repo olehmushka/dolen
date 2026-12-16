@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dolen.local/api/v0/heartbeat.schema.json",
+  "title": "Heartbeat",
+  "description": "Published by the hub agent on dolen/v0/<hub_id>/heartbeat at a fixed interval.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "type": "object",
+  "required": ["kind", "agent_version", "uptime_s"],
+  "properties": {
+    "kind": { "const": "heartbeat" },
+    "agent_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "uptime_s": { "description": "Agent process uptime in seconds.", "type": "integer", "minimum": 0 },
+    "buffered": { "description": "Messages waiting in the agent's local buffer.", "type": "integer", "minimum": 0 }
+  }
+}

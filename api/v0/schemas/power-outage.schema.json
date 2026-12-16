@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dolen.local/api/v0/power-outage.schema.json",
+  "title": "Power outage event",
+  "description": "Published by a power node (simulated in M1) on dolen/v0/<hub_id>/power/<node_id>/outage when mains is lost (started) and when it returns (ended).",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "type": "object",
+  "required": ["kind", "node_id", "state", "started_at"],
+  "properties": {
+    "kind": { "const": "power_outage" },
+    "node_id": { "$ref": "envelope.schema.json#/$defs/deviceId" },
+    "state": { "enum": ["started", "ended"] },
+    "started_at": { "$ref": "envelope.schema.json#/$defs/utcTimestamp" },
+    "ended_at": { "$ref": "envelope.schema.json#/$defs/utcTimestamp" }
+  },
+  "if": { "properties": { "state": { "const": "ended" } }, "required": ["state"] },
+  "then": { "required": ["ended_at"] }
+}

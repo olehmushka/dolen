@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dolen.local/api/v0/power-reading.schema.json",
+  "title": "Power reading",
+  "description": "Published by a power node (simulated in M1) on dolen/v0/<hub_id>/power/<node_id>/reading.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "type": "object",
+  "required": ["kind", "node_id", "mains_present", "power_w"],
+  "properties": {
+    "kind": { "const": "power_reading" },
+    "node_id": { "$ref": "envelope.schema.json#/$defs/deviceId" },
+    "mains_present": { "type": "boolean" },
+    "power_w": { "description": "Real power in watts.", "type": "number", "minimum": 0 },
+    "current_a": { "description": "RMS current in amperes.", "type": "number", "minimum": 0 },
+    "voltage_v": { "description": "RMS voltage in volts.", "type": "number", "minimum": 0 }
+  }
+}
