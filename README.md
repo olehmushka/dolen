@@ -11,6 +11,6 @@ Quiet home power and network monitoring. Hidden until it matters.
 | `api/` | Contracts shared by backend and agent |
 | `firmware/` | ESP32 firmware (later) |
 | `deploy/` | Local compose stack and infra as code |
-| `docs/` | [Vision](docs/vision.md), [process](docs/process.md), [milestones](docs/milestones/), [ADRs](docs/adr/) |
+| `docs/` | [Vision](docs/vision.md), [process](docs/process.md), [milestones](docs/milestones/), [ADRs](docs/adr/), [agent workflow](docs/playbooks/agent-workflow.md) |
 
 Agents start from [CLAUDE.md](CLAUDE.md).
