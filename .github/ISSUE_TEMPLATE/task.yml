@@ -1,0 +1,46 @@
+name: Task
+description: A task brief, sized to one agent session
+labels: []
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One sentence. What changes for the user or the system.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Milestone link, related ADRs, files to read first.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      value: |
+        In:
+        Out:
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable statements. A task without these goes back to spec.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: Hexagonal layers touched, fx modules, security notes, restricted areas.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done means
+      value: Tests green, docs updated, draft PR opened, 3-line summary posted here.
