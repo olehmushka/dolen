@@ -1,6 +1,6 @@
 # ADR 0004: Go backend libraries
 
-- Status: proposed
+- Status: accepted (all bold options, by Oleh on 2026-12-16)
 - Date: 2026-12-16
 - Deciders: Oleh
 
@@ -26,7 +26,7 @@ One row per slot; **bold** is the recommendation.
 All recommended libraries are MIT, Apache-2.0 or EPL-2.0 licensed, and free.
 
 ## Decision
-Proposed: the bold option in each row. Main reason: stdlib where it is enough, and the maintained standard library where it is not, so there are as few dependencies as possible.
+Accepted: the bold option in each row. Main reason: stdlib where it is enough, and the maintained standard library where it is not, so there are as few dependencies as possible.
 
 ## Consequences
 - Easier: agents on #11 to #14 follow one stack. Postgres and MQTT live only in `adapters`/`ports`, behind interfaces declared in `app`, so `domain` and `app` tests need no containers.
