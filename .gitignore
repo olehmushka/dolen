@@ -1,0 +1,23 @@
+# Go
+/backend/bin/
+*.test
+*.out
+coverage.*
+
+# Rust
+/agent/target/
+
+# Secrets: only SOPS-encrypted files are committed
+.env
+.env.*
+!.env.example
+*.age
+*.key
+deploy/secrets/*
+!deploy/secrets/*.enc.yaml
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

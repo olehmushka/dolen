@@ -1,0 +1,48 @@
+# Dolen
+
+Quiet home power and network monitoring, "hidden until it matters". Monorepo: Go backend, Rust home agent, shared contracts, docs.
+
+## Read first
+
+- `docs/process.md`: how work flows, decision rights, conventions. Binding.
+- `docs/milestones/` : the current milestone (M1: `m01.md`).
+- `docs/adr/`: accepted decisions. Do not contradict an accepted ADR without asking.
+- The GitHub issue you were given: it is your brief. Read only the files it names, plus these.
+
+## Layout
+
+```
+api/        contracts shared by Go and Rust (MQTT topics, schemas)
+backend/    Go module; internal/<context>/{domain,app,ports,adapters}, module.go per context
+agent/      Rust home agent, Cargo workspace in crates/
+firmware/   reserved for ESP32 firmware
+deploy/     compose stack, infra as code (humans run anything real)
+scripts/    dev helpers and simulators
+docs/       vision, process, milestones, adr, playbooks, security
+```
+
+## Go rules
+
+- Hexagonal, Three Dots Labs naming: `ports` = inbound (HTTP, MQTT subscribers), `adapters` = outbound (Postgres, publishers).
+- `domain` imports nothing from outer layers. `app` declares the interfaces it needs.
+- Dependency injection with uber.fx only: one `fx.Module` per bounded context in `module.go`; `cmd/server/main.go` does wiring only.
+- Errors wrapped with context; no panics outside `main`.
+
+## Workflow rules
+
+- Branch per issue, no slashes: `m01-<issue>-<slug>`. Never commit to `main`.
+- Conventional Commits with scope: `feat(backend):`, `fix(agent):`, `docs:`, `chore(ci):`.
+- Push your branch and open a **draft** PR using the template. Oleh marks ready and merges.
+- Run `/security-review` on your diff before asking for review; note findings in the PR.
+- End by commenting a 3-line summary on the issue.
+- Ask one batched question when something is ambiguous.
+
+## Never
+
+- Touch personal data, real infrastructure, secrets, money, or make product decisions. Ask Oleh.
+- Commit secrets. Only SOPS-encrypted `deploy/secrets/*.enc.yaml` files may hold them.
+- Spend money or add a paid service or API key.
+
+## Commands
+
+Filled in as the stack lands (issues for CI, compose, platform, agent skeleton).
