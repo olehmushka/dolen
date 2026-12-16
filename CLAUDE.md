@@ -47,8 +47,9 @@ docs/       vision, process, milestones, adr, playbooks, security
 
 Filled in as the stack lands (issues for CI, compose, platform, agent skeleton).
 
-- Local stack (Postgres, Mosquitto, backend): `make up`, `make logs`, `make down` (`V=1` deletes data). Dev creds in `.env` from `.env.example`; see `deploy/README.md`.
+- Local stack (Postgres, Mosquitto, backend, agent): `make up`, `make logs`, `make down` (`V=1` deletes data). Dev creds in `.env` from `.env.example`; see `deploy/README.md`.
 - Backend: `http://127.0.0.1:8080/healthz`; env vars and migrations in `backend/README.md`. Go tests: `cd backend && go test -race ./...`.
+- Agent: `cd agent && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings`; config and aarch64 cross-build (`make agent-aarch64`) in `agent/README.md`.
 - Tests: `make test` (compose config, `api/validate.py`, Go and Rust tests when present).
 - CI: `.github/workflows/ci.yml`; `ci-ok` is the required check. Go/Rust jobs skip until `backend/go.mod` / `agent/Cargo.toml` exist.
 - Secret scan locally: `go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact .`
