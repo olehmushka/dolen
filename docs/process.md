@@ -83,7 +83,7 @@ Cadence while solo: milestone start (doc + briefs), daily as available (hand `ag
 ## Security screening
 
 - **Agent, during development**: `/security-review` on its diff before asking for review; findings in the PR.
-- **CI, every PR**: `govulncheck`, `gosec`, `cargo audit`, `gitleaks`, and a Claude review job (`anthropics/claude-code-action`, `CLAUDE_CODE_OAUTH_TOKEN` from the subscription, only on PRs marked ready).
+- **CI, every PR**: `govulncheck`, `gosec`, `cargo audit`, `gitleaks`. No AI or Claude review job in CI: it could spend money (decided 2026-12-16).
 - **Human, milestone close**: Oleh walks `docs/security/checklist.md`.
 
 ## Hardware (approved, not bought)

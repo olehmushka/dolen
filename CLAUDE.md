@@ -41,7 +41,7 @@ docs/       vision, process, milestones, adr, playbooks, security
 
 - Touch personal data, real infrastructure, secrets, money, or make product decisions. Ask Oleh.
 - Commit secrets. Only SOPS-encrypted `deploy/secrets/*.enc.yaml` files may hold them.
-- Spend money or add a paid service or API key.
+- Spend money or add a paid service or API key. No AI or Claude review job in CI; `/security-review` stays manual in your thread.
 
 ## Commands
 
