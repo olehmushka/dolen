@@ -2,7 +2,8 @@
 //! the environment so the file never has to hold the password.
 
 use std::fmt;
-use std::path::Path;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -36,6 +37,89 @@ pub struct Config {
     #[serde(default = "default_heartbeat_interval_s")]
     pub heartbeat_interval_s: u64,
     pub mqtt: MqttConfig,
+    #[serde(default)]
+    pub checks: ChecksConfig,
+    #[serde(default)]
+    pub buffer: BufferConfig,
+}
+
+/// Network checks. Targets are public hosts only: they are published as
+/// `network_check.target`, which the v0 contract says is never a LAN address.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChecksConfig {
+    /// Seconds between rounds of checks.
+    #[serde(default = "default_checks_interval_s")]
+    pub interval_s: u64,
+    /// Timeout of one ping or DNS query, in milliseconds.
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u64,
+    /// IP addresses to ping (ICMP echo).
+    #[serde(default = "default_ping")]
+    pub ping: Vec<IpAddr>,
+    /// Names to resolve, each against a resolver queried directly.
+    #[serde(default = "default_dns")]
+    pub dns: Vec<DnsCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DnsCheck {
+    /// Name to look up (A record); published as the check's `target`.
+    pub name: String,
+    /// Resolver: `ip` (port 53) or `ip:port`. Queried directly, not through
+    /// the system resolver, so a local cache cannot answer for it.
+    pub server: String,
+}
+
+impl DnsCheck {
+    pub fn server_addr(&self) -> Result<SocketAddr, ConfigError> {
+        if let Ok(ip) = self.server.parse::<IpAddr>() {
+            return Ok(SocketAddr::new(ip, 53));
+        }
+        self.server.parse::<SocketAddr>().map_err(|_| {
+            ConfigError::Invalid(format!(
+                "checks.dns.server {:?} must be an IP or ip:port",
+                self.server
+            ))
+        })
+    }
+}
+
+impl Default for ChecksConfig {
+    fn default() -> Self {
+        Self {
+            interval_s: default_checks_interval_s(),
+            timeout_ms: default_timeout_ms(),
+            ping: default_ping(),
+            dns: default_dns(),
+        }
+    }
+}
+
+/// On-disk store-and-forward buffer (ADR 0005).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BufferConfig {
+    /// SQLite file; its directory is created if missing.
+    #[serde(default = "default_buffer_path")]
+    pub path: PathBuf,
+    /// Size cap: past it the oldest messages are dropped.
+    #[serde(default = "default_max_messages")]
+    pub max_messages: u64,
+    /// Messages older than this are dropped.
+    #[serde(default = "default_max_age_s")]
+    pub max_age_s: u64,
+}
+
+impl Default for BufferConfig {
+    fn default() -> Self {
+        Self {
+            path: default_buffer_path(),
+            max_messages: default_max_messages(),
+            max_age_s: default_max_age_s(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -70,6 +154,30 @@ impl fmt::Debug for MqttConfig {
 
 fn default_heartbeat_interval_s() -> u64 {
     30
+}
+fn default_checks_interval_s() -> u64 {
+    30
+}
+fn default_timeout_ms() -> u64 {
+    2000
+}
+fn default_ping() -> Vec<IpAddr> {
+    vec![IpAddr::from([1, 1, 1, 1]), IpAddr::from([9, 9, 9, 9])]
+}
+fn default_dns() -> Vec<DnsCheck> {
+    vec![DnsCheck {
+        name: "example.com".into(),
+        server: "1.1.1.1".into(),
+    }]
+}
+fn default_buffer_path() -> PathBuf {
+    PathBuf::from("/var/lib/dolen/agent/buffer.db")
+}
+fn default_max_messages() -> u64 {
+    50_000
+}
+fn default_max_age_s() -> u64 {
+    7 * 24 * 3600
 }
 fn default_port() -> u16 {
     1883
@@ -133,7 +241,8 @@ impl Config {
                 "mqtt.password is set but mqtt.username is not".into(),
             ));
         }
-        Ok(())
+        self.checks.validate()?;
+        self.buffer.validate()
     }
 
     pub fn client_id(&self) -> String {
@@ -141,6 +250,89 @@ impl Config {
             .client_id
             .clone()
             .unwrap_or_else(|| format!("dolen-agent-{}", self.hub_id))
+    }
+}
+
+impl ChecksConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.interval_s == 0 {
+            return Err(ConfigError::Invalid(
+                "checks.interval_s must be at least 1".into(),
+            ));
+        }
+        if !(100..=30_000).contains(&self.timeout_ms) {
+            return Err(ConfigError::Invalid(
+                "checks.timeout_ms must be 100 to 30000".into(),
+            ));
+        }
+        if self.ping.is_empty() && self.dns.is_empty() {
+            return Err(ConfigError::Invalid(
+                "checks needs at least one ping or dns target".into(),
+            ));
+        }
+        for ip in &self.ping {
+            if is_lan_ip(ip) {
+                return Err(ConfigError::Invalid(format!(
+                    "checks.ping target {ip} is a LAN or local address; targets must be public"
+                )));
+            }
+        }
+        for d in &self.dns {
+            if d.name.is_empty() || d.name.len() > 253 || d.name.contains(char::is_whitespace) {
+                return Err(ConfigError::Invalid(format!(
+                    "checks.dns.name {:?} must be 1 to 253 chars, no spaces",
+                    d.name
+                )));
+            }
+            d.server_addr()?;
+        }
+        Ok(())
+    }
+}
+
+impl BufferConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.path.as_os_str().is_empty() {
+            return Err(ConfigError::Invalid("buffer.path must not be empty".into()));
+        }
+        if self.max_messages == 0 {
+            return Err(ConfigError::Invalid(
+                "buffer.max_messages must be at least 1".into(),
+            ));
+        }
+        if self.max_age_s < 60 {
+            return Err(ConfigError::Invalid(
+                "buffer.max_age_s must be at least 60".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Private, loopback, link-local, unspecified, broadcast, CGNAT or IPv6
+/// unique-local: never a valid published check target. Documentation ranges
+/// (TEST-NET) are allowed so tests can use an unreachable host.
+pub fn is_lan_ip(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (s & 0xfe00) == 0xfc00
+                || (s & 0xffc0) == 0xfe80
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| is_lan_ip(&IpAddr::V4(v4)))
+        }
     }
 }
 
@@ -177,6 +369,95 @@ host = "localhost"
         assert_eq!(c.mqtt.keep_alive_s, 30);
         assert_eq!(c.mqtt.username, None);
         assert_eq!(c.client_id(), "dolen-agent-hub-7f3a9c");
+        assert_eq!(c.checks, ChecksConfig::default());
+        assert_eq!(c.checks.ping.len(), 2);
+        assert_eq!(c.buffer, BufferConfig::default());
+        assert_eq!(c.buffer.max_messages, 50_000);
+    }
+
+    #[test]
+    fn checks_and_buffer_sections() {
+        let c = Config::parse(&format!(
+            r#"{MINIMAL}
+[checks]
+interval_s = 5
+timeout_ms = 500
+ping = ["192.0.2.1", "2606:4700:4700::1111"]
+[[checks.dns]]
+name = "example.invalid"
+server = "127.0.0.1:9"
+[buffer]
+path = "/tmp/b.db"
+max_messages = 10
+max_age_s = 60
+"#
+        ))
+        .unwrap();
+        assert_eq!(c.checks.interval_s, 5);
+        assert_eq!(c.checks.ping[0].to_string(), "192.0.2.1");
+        assert_eq!(
+            c.checks.dns[0].server_addr().unwrap().to_string(),
+            "127.0.0.1:9"
+        );
+        assert_eq!(c.buffer.max_messages, 10);
+        let d = DnsCheck {
+            name: "a".into(),
+            server: "1.1.1.1".into(),
+        };
+        assert_eq!(d.server_addr().unwrap().port(), 53);
+    }
+
+    fn with_checks(body: &str) -> String {
+        format!("{MINIMAL}\n[checks]\n{body}\n")
+    }
+
+    #[test]
+    fn lan_ping_targets_fail() {
+        for ip in [
+            "192.168.1.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "0.0.0.0",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.1",
+        ] {
+            let e = err(&with_checks(&format!("ping = [{ip:?}]")));
+            assert!(e.contains("LAN"), "{ip} accepted: {e}");
+        }
+    }
+
+    #[test]
+    fn check_bounds() {
+        assert!(err(&with_checks("interval_s = 0")).contains("checks.interval_s"));
+        assert!(err(&with_checks("timeout_ms = 50")).contains("timeout_ms"));
+        assert!(err(&with_checks("ping = []\ndns = []")).contains("at least one"));
+        assert!(err(&with_checks("ping = [\"example.com\"]")).contains("ping"));
+        assert!(
+            err(&with_checks(
+                "dns = [{ name = \"\", server = \"1.1.1.1\" }]"
+            ))
+            .contains("dns.name")
+        );
+        assert!(
+            err(&with_checks(
+                "dns = [{ name = \"a.b\", server = \"resolver\" }]"
+            ))
+            .contains("dns.server")
+        );
+        assert!(err(&with_checks("colour = 1")).contains("colour"));
+    }
+
+    #[test]
+    fn buffer_bounds() {
+        let b = |body: &str| format!("{MINIMAL}\n[buffer]\n{body}\n");
+        assert!(err(&b("max_messages = 0")).contains("max_messages"));
+        assert!(err(&b("max_age_s = 59")).contains("max_age_s"));
+        assert!(err(&b("path = \"\"")).contains("buffer.path"));
     }
 
     #[test]

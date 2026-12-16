@@ -1,13 +1,14 @@
 //! v0 wire messages (`api/v0`). JSON per ADR 0003; unknown fields are ignored.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, SubsecRound, Utc};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
+use uuid::{NoContext, Timestamp, Uuid};
 
 use crate::config::is_device_id;
 
 pub const SCHEMA_VERSION: &str = "v0";
 pub const HEARTBEAT_KIND: &str = "heartbeat";
+pub const NETWORK_CHECK_KIND: &str = "network_check";
 /// Crate version, sent as `agent_version`.
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -22,6 +23,41 @@ pub enum MessageError {
 /// `dolen/v0/<hub_id>/heartbeat`
 pub fn heartbeat_topic(hub_id: &str) -> String {
     format!("dolen/{SCHEMA_VERSION}/{hub_id}/heartbeat")
+}
+
+/// `dolen/v0/<hub_id>/network/check`
+pub fn network_check_topic(hub_id: &str) -> String {
+    format!("dolen/{SCHEMA_VERSION}/{hub_id}/network/check")
+}
+
+/// A message ready for the buffer: topic, encoded payload and the envelope
+/// fields the buffer keeps for logs and expiry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    pub topic: String,
+    pub payload: Vec<u8>,
+    pub msg_id: String,
+    pub created: DateTime<Utc>,
+}
+
+/// `ts` and `msg_id` from one clock reading (ADR 0005): the UUIDv7's 48-bit
+/// millisecond timestamp equals `ts`, which is written with millisecond
+/// precision. The other 74 bits are random. `NoContext` on purpose: a
+/// monotonic context would keep an earlier timestamp if the clock steps back,
+/// and then `msg_id` and `ts` would disagree.
+pub fn envelope_ids(now: DateTime<Utc>) -> (DateTime<Utc>, String, String) {
+    let now = now.trunc_subsecs(3);
+    let secs = u64::try_from(now.timestamp()).unwrap_or(0);
+    let id = Uuid::new_v7(Timestamp::from_unix(
+        NoContext,
+        secs,
+        now.timestamp_subsec_nanos(),
+    ));
+    (
+        now,
+        now.to_rfc3339_opts(SecondsFormat::Millis, true),
+        id.as_hyphenated().to_string(),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,12 +77,13 @@ pub struct Heartbeat {
 
 impl Heartbeat {
     pub fn new(hub_id: &str, now: DateTime<Utc>, uptime_s: u64, buffered: Option<u64>) -> Self {
+        let (_, ts, msg_id) = envelope_ids(now);
         Self {
             schema_version: SCHEMA_VERSION.into(),
             kind: HEARTBEAT_KIND.into(),
             hub_id: hub_id.into(),
-            ts: now.to_rfc3339_opts(SecondsFormat::Millis, true),
-            msg_id: Uuid::now_v7().as_hyphenated().to_string(),
+            ts,
+            msg_id,
             agent_version: AGENT_VERSION.into(),
             uptime_s,
             buffered,
@@ -65,27 +102,185 @@ impl Heartbeat {
         serde_json::to_vec(self).map_err(|e| MessageError::Json(e.to_string()))
     }
 
+    /// Encodes the heartbeat for the buffer.
+    pub fn outgoing(&self) -> Result<Outgoing, MessageError> {
+        outgoing(
+            heartbeat_topic(&self.hub_id),
+            self.to_json()?,
+            &self.msg_id,
+            &self.ts,
+        )
+    }
+
     pub fn validate(&self) -> Result<(), MessageError> {
-        if self.schema_version != SCHEMA_VERSION {
-            return Err(MessageError::Invalid("schema_version must be v0"));
-        }
-        if self.kind != HEARTBEAT_KIND {
-            return Err(MessageError::Invalid("kind must be heartbeat"));
-        }
-        if !is_device_id(&self.hub_id) {
-            return Err(MessageError::Invalid("hub_id is not a device id"));
-        }
-        if !is_utc_timestamp(&self.ts) {
-            return Err(MessageError::Invalid("ts is not RFC 3339 UTC ending in Z"));
-        }
-        if !is_lower_uuid(&self.msg_id) {
-            return Err(MessageError::Invalid("msg_id is not a lowercase UUID"));
-        }
+        validate_envelope(
+            &self.schema_version,
+            &self.kind,
+            HEARTBEAT_KIND,
+            &self.hub_id,
+            &self.ts,
+            &self.msg_id,
+        )?;
         if self.agent_version.is_empty() || self.agent_version.len() > 64 {
             return Err(MessageError::Invalid("agent_version must be 1 to 64 chars"));
         }
         Ok(())
     }
+}
+
+/// Which check produced a [`NetworkCheck`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckKind {
+    Ping,
+    Dns,
+}
+
+/// Result of one ping or DNS check (`api/v0/schemas/network-check.schema.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NetworkCheck {
+    pub schema_version: String,
+    pub kind: String,
+    pub hub_id: String,
+    pub ts: String,
+    pub msg_id: String,
+    pub check: CheckKind,
+    /// Configured public host or resolver name; never a LAN address.
+    pub target: String,
+    pub ok: bool,
+    /// Round trip in ms; always present, `null` when the check failed.
+    pub latency_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Longest `error` the contract allows.
+pub const MAX_ERROR_LEN: usize = 256;
+
+impl NetworkCheck {
+    /// `result` is the round trip, or a short failure reason (cut to 256 chars).
+    pub fn new(
+        hub_id: &str,
+        now: DateTime<Utc>,
+        check: CheckKind,
+        target: &str,
+        result: Result<std::time::Duration, String>,
+    ) -> Self {
+        let (_, ts, msg_id) = envelope_ids(now);
+        let (ok, latency_ms, error) = match result {
+            Ok(d) => (true, Some(d.as_secs_f64() * 1000.0), None),
+            Err(e) => (false, None, Some(truncate(&e, MAX_ERROR_LEN))),
+        };
+        Self {
+            schema_version: SCHEMA_VERSION.into(),
+            kind: NETWORK_CHECK_KIND.into(),
+            hub_id: hub_id.into(),
+            ts,
+            msg_id,
+            check,
+            target: target.into(),
+            ok,
+            latency_ms,
+            error,
+        }
+    }
+
+    pub fn from_json(bytes: &[u8]) -> Result<Self, MessageError> {
+        // `latency_ms` is required but may be null: Option alone would accept a missing key.
+        let raw: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|e| MessageError::Json(e.to_string()))?;
+        if raw.get("latency_ms").is_none() {
+            return Err(MessageError::Invalid("latency_ms is required"));
+        }
+        let m: Self = serde_json::from_value(raw).map_err(|e| MessageError::Json(e.to_string()))?;
+        m.validate()?;
+        Ok(m)
+    }
+
+    pub fn to_json(&self) -> Result<Vec<u8>, MessageError> {
+        serde_json::to_vec(self).map_err(|e| MessageError::Json(e.to_string()))
+    }
+
+    pub fn outgoing(&self) -> Result<Outgoing, MessageError> {
+        outgoing(
+            network_check_topic(&self.hub_id),
+            self.to_json()?,
+            &self.msg_id,
+            &self.ts,
+        )
+    }
+
+    pub fn validate(&self) -> Result<(), MessageError> {
+        validate_envelope(
+            &self.schema_version,
+            &self.kind,
+            NETWORK_CHECK_KIND,
+            &self.hub_id,
+            &self.ts,
+            &self.msg_id,
+        )?;
+        if self.target.is_empty() || self.target.len() > 253 {
+            return Err(MessageError::Invalid("target must be 1 to 253 chars"));
+        }
+        if self.latency_ms.is_some_and(|l| !l.is_finite() || l < 0.0) {
+            return Err(MessageError::Invalid("latency_ms must be >= 0"));
+        }
+        if self
+            .error
+            .as_ref()
+            .is_some_and(|e| e.chars().count() > MAX_ERROR_LEN)
+        {
+            return Err(MessageError::Invalid("error must be at most 256 chars"));
+        }
+        Ok(())
+    }
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+fn outgoing(
+    topic: String,
+    payload: Vec<u8>,
+    msg_id: &str,
+    ts: &str,
+) -> Result<Outgoing, MessageError> {
+    let created = DateTime::parse_from_rfc3339(ts)
+        .map_err(|_| MessageError::Invalid("ts is not RFC 3339"))?
+        .with_timezone(&Utc);
+    Ok(Outgoing {
+        topic,
+        payload,
+        msg_id: msg_id.into(),
+        created,
+    })
+}
+
+fn validate_envelope(
+    schema_version: &str,
+    kind: &str,
+    want_kind: &'static str,
+    hub_id: &str,
+    ts: &str,
+    msg_id: &str,
+) -> Result<(), MessageError> {
+    if schema_version != SCHEMA_VERSION {
+        return Err(MessageError::Invalid("schema_version must be v0"));
+    }
+    if kind != want_kind {
+        return Err(MessageError::Invalid("kind does not match the message"));
+    }
+    if !is_device_id(hub_id) {
+        return Err(MessageError::Invalid("hub_id is not a device id"));
+    }
+    if !is_utc_timestamp(ts) {
+        return Err(MessageError::Invalid("ts is not RFC 3339 UTC ending in Z"));
+    }
+    if !is_lower_uuid(msg_id) {
+        return Err(MessageError::Invalid("msg_id is not a lowercase UUID"));
+    }
+    Ok(())
 }
 
 /// RFC 3339 with a literal `Z` and at most 9 fraction digits, as in the envelope schema.
@@ -122,6 +317,7 @@ mod tests {
     #[test]
     fn topic() {
         assert_eq!(heartbeat_topic("hub-1"), "dolen/v0/hub-1/heartbeat");
+        assert_eq!(network_check_topic("hub-1"), "dolen/v0/hub-1/network/check");
     }
 
     #[test]
@@ -139,6 +335,94 @@ mod tests {
         let id = Uuid::parse_str(&hb.msg_id).unwrap();
         assert_eq!(id.get_version_num(), 7);
         assert_eq!(hb.msg_id, hb.msg_id.to_lowercase());
+    }
+
+    fn uuid_ms(id: &str) -> u64 {
+        let (s, n) = Uuid::parse_str(id)
+            .unwrap()
+            .get_timestamp()
+            .unwrap()
+            .to_unix();
+        s * 1000 + u64::from(n) / 1_000_000
+    }
+
+    #[test]
+    fn msg_id_time_equals_ts() {
+        for t in [
+            "2026-12-16T10:00:00.123456Z",
+            "2026-12-16T10:00:00Z",
+            "1999-01-01T00:00:00.999999999Z",
+        ] {
+            let now = DateTime::parse_from_rfc3339(t).unwrap().with_timezone(&Utc);
+            let hb = Heartbeat::new("hub-1", now, 0, None);
+            let ts = DateTime::parse_from_rfc3339(&hb.ts).unwrap();
+            assert_eq!(uuid_ms(&hb.msg_id), ts.timestamp_millis() as u64, "{t}");
+            let nc = NetworkCheck::new("hub-1", now, CheckKind::Dns, "a.b", Err("x".into()));
+            let ts = DateTime::parse_from_rfc3339(&nc.ts).unwrap();
+            assert_eq!(uuid_ms(&nc.msg_id), ts.timestamp_millis() as u64, "{t}");
+        }
+    }
+
+    #[test]
+    fn network_check_ok_and_failed() {
+        let now = Utc::now();
+        let ok = NetworkCheck::new(
+            "hub-1",
+            now,
+            CheckKind::Ping,
+            "1.1.1.1",
+            Ok(std::time::Duration::from_micros(14_200)),
+        );
+        ok.validate().unwrap();
+        assert!(ok.ok);
+        assert!((ok.latency_ms.unwrap() - 14.2).abs() < 1e-9);
+        assert_eq!(Uuid::parse_str(&ok.msg_id).unwrap().get_version_num(), 7);
+        let json = String::from_utf8(ok.to_json().unwrap()).unwrap();
+        assert!(json.contains("\"check\":\"ping\""));
+        assert!(!json.contains("error"));
+
+        let bad = NetworkCheck::new(
+            "hub-1",
+            now,
+            CheckKind::Dns,
+            "example.com",
+            Err("e".repeat(300)),
+        );
+        bad.validate().unwrap();
+        assert!(!bad.ok);
+        assert_eq!(bad.error.as_ref().unwrap().len(), MAX_ERROR_LEN);
+        let json = String::from_utf8(bad.to_json().unwrap()).unwrap();
+        assert!(json.contains("\"latency_ms\":null"), "{json}");
+        assert_eq!(NetworkCheck::from_json(json.as_bytes()).unwrap(), bad);
+    }
+
+    #[test]
+    fn network_check_missing_latency_rejected() {
+        let nc = NetworkCheck::new("hub-1", Utc::now(), CheckKind::Dns, "a.b", Err("x".into()));
+        let mut v: serde_json::Value = serde_json::from_slice(&nc.to_json().unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("latency_ms");
+        let bytes = serde_json::to_vec(&v).unwrap();
+        assert!(NetworkCheck::from_json(&bytes).is_err());
+    }
+
+    #[test]
+    fn outgoing_fields() {
+        let hb = Heartbeat::new("hub-1", Utc::now(), 0, Some(2));
+        let o = hb.outgoing().unwrap();
+        assert_eq!(o.topic, "dolen/v0/hub-1/heartbeat");
+        assert_eq!(o.msg_id, hb.msg_id);
+        assert_eq!(
+            o.created.to_rfc3339_opts(SecondsFormat::Millis, true),
+            hb.ts
+        );
+        let nc = NetworkCheck::new(
+            "hub-1",
+            Utc::now(),
+            CheckKind::Ping,
+            "1.1.1.1",
+            Err("x".into()),
+        );
+        assert_eq!(nc.outgoing().unwrap().topic, "dolen/v0/hub-1/network/check");
     }
 
     #[test]

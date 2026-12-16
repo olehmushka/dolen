@@ -82,6 +82,8 @@ services:
       DOLEN_LOG: ${AGENT_LOG:-info}
     volumes:
       - ./agent/agent.toml:/etc/dolen/agent.toml:ro
+      # SQLite buffer for messages waiting for the broker (#16); survives restarts.
+      - agent-data:/var/lib/dolen
     depends_on:
       mosquitto:
         condition: service_healthy
@@ -90,3 +92,4 @@ services:
 volumes:
   postgres-data:
   mosquitto-data:
+  agent-data:

@@ -35,10 +35,13 @@ RUN cargo build --locked --release && rm -rf crates/dolen-agent/src
 COPY crates crates
 RUN touch crates/dolen-agent/src/main.rs crates/dolen-agent/src/lib.rs \
     && cargo build --locked --release \
-    && cp target/release/dolen-agent /dolen-agent
+    && cp target/release/dolen-agent /dolen-agent \
+    && mkdir -p /out/var/lib/dolen/agent && chmod 0700 /out/var/lib/dolen/agent
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /dolen-agent /dolen-agent
+# Buffer directory (#16), owned by nonroot so a fresh named volume inherits it.
+COPY --from=build --chown=nonroot:nonroot /out/var/lib/dolen /var/lib/dolen
 USER nonroot:nonroot
 ENTRYPOINT ["/dolen-agent"]
 CMD ["--config", "/etc/dolen/agent.toml"]

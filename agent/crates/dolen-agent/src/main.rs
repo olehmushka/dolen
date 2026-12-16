@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use dolen_agent::buffer::Buffer;
+use dolen_agent::checks::{self, NetProber};
 use dolen_agent::config::{CONFIG_ENV, Config, DEFAULT_CONFIG_PATH};
 use dolen_agent::{heartbeat, message, mqtt};
 use tracing_subscriber::EnvFilter;
@@ -25,18 +27,30 @@ async fn main() -> anyhow::Result<()> {
         hub_id = %cfg.hub_id,
         broker = %format!("{}:{}", cfg.mqtt.host, cfg.mqtt.port),
         heartbeat_interval_s = cfg.heartbeat_interval_s,
+        checks_interval_s = cfg.checks.interval_s,
+        ping = ?cfg.checks.ping,
+        dns = ?cfg.checks.dns.iter().map(|d| &d.name).collect::<Vec<_>>(),
+        buffer = %cfg.buffer.path.display(),
         "dolen-agent starting"
     );
 
-    let (publisher, conn) = mqtt::connect(&cfg);
+    let buffer = Buffer::open(&cfg.buffer)
+        .with_context(|| format!("open buffer {}", cfg.buffer.path.display()))?;
+    tracing::info!(buffered = buffer.len()?, "buffer open");
+
+    let (link, mut events, conn) = mqtt::connect(&cfg);
+    let prober = NetProber::new();
     let interval = Duration::from_secs(cfg.heartbeat_interval_s);
     tokio::select! {
-        () = heartbeat::run(&publisher, &cfg.hub_id, interval) => {}
+        () = mqtt::send(&link, &mut events, &buffer) => tracing::error!("mqtt sender stopped"),
+        () = heartbeat::run(&buffer, &cfg.hub_id, interval) => {}
+        () = checks::run(&prober, &buffer, &cfg.hub_id, &cfg.checks) => {}
         r = shutdown_signal() => r?,
     }
 
+    // A message still in flight stays buffered and is resent on next start.
     tracing::info!("shutting down");
-    publisher.disconnect();
+    link.disconnect();
     if tokio::time::timeout(Duration::from_secs(3), conn)
         .await
         .is_err()

@@ -9,18 +9,24 @@ publish.workspace = true
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 # No TLS in M1 (ADR 0002); no default features keeps the aarch64 build pure Rust.
 rumqttc = { version = "0.25", default-features = false }
+# Buffer (ADR 0005). `bundled` compiles SQLite from C and links it statically:
+# no system libsqlite3 on the Pi; the aarch64 cross-build uses aarch64-linux-gnu-gcc.
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+surge-ping = "0.9"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "macros", "time", "signal", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "signal", "sync", "net"] }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter", "fmt"] }
 uuid = { version = "1", features = ["v7"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time", "test-util"] }
 
 [lints]
