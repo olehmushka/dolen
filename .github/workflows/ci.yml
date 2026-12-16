@@ -94,15 +94,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # rustup reads agent/rust-toolchain.toml when cargo first runs here.
+      # Installs the toolchain, components and targets from agent/rust-toolchain.toml.
       - run: rustup toolchain install
-      - run: rustup component add clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: agent
       - run: cargo build --locked --all-targets
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # Pi hub target (#15). rust-toolchain.toml already lists the target.
+      - name: Cross-build aarch64-unknown-linux-gnu
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          cargo build --locked --release --target aarch64-unknown-linux-gnu
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit@${{ env.CARGO_AUDIT_VERSION }}
