@@ -1,6 +1,6 @@
 # Local development stack (M1). Started by `make up` from the repo root.
 # Dev-only: credentials come from .env (copied from .env.example), and every
-# host port is bound to 127.0.0.1. The agent service lands in #15.
+# host port is bound to 127.0.0.1.
 name: dolen
 
 services:
@@ -70,6 +70,22 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  agent:
+    build:
+      context: ../../agent
+    image: dolen-agent:dev
+    restart: unless-stopped
+    environment:
+      MQTT_USER: ${MQTT_USER:?set in .env}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set in .env}
+      DOLEN_LOG: ${AGENT_LOG:-info}
+    volumes:
+      - ./agent/agent.toml:/etc/dolen/agent.toml:ro
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    # No ports and no healthcheck: the agent only dials out to the broker.
 
 volumes:
   postgres-data:
