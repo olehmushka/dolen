@@ -46,6 +46,26 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
   "nodes":[{"id":"node-1","first_seen":"2026-12-16T10:01:00Z","last_seen":"2026-12-16T10:05:00Z"}]}]}
 ```
 
+## telemetry
+
+`internal/telemetry` ingests the v0 contract ([api/README.md](../api/README.md)) from MQTT and stores it in Postgres.
+
+- **Subscriber** (`ports/mqtt.go`, `eclipse/paho.golang` autopaho, MQTT 5): subscribes `dolen/v0/+/#` at QoS 1 with a fixed client id and a 1 h broker session, so Mosquitto queues messages while the backend restarts. Messages are handled one at a time; paho acknowledges each after the handler returns.
+- **Untrusted input**: `domain.Parse` checks the topic shape, a 4 KiB payload cap, UTF-8, then every schema rule by hand (no JSON Schema library). Ids in the topic must equal the payload's. A rejected message gets one `warn` log line with a truncated topic, its size and the rule that failed; the payload is never logged. The handler also recovers from panics. `domain` tests run every `api/v0/examples` file, so Go drift from the contract fails CI.
+- **Storage**: one table per kind (`heartbeats`, `network_checks`, `power_readings`, `power_outages`), `msg_id` primary key, `INSERT ... ON CONFLICT (msg_id) DO NOTHING`. Only validated fields are stored; unknown fields are dropped. `ts` is the producer's clock, `received_at` the backend's.
+- **Devices**: every valid message, duplicates included, moves last-seen via `RecordHeartbeat` (hub topics) or `RecordNodeSeen` (power topics), with `received_at`.
+- **Events**: a newly stored message raises `domain.HeartbeatRecorded`, `NetworkCheckRecorded`, `PowerReadingRecorded` or `PowerOutageRecorded`; duplicates raise nothing. Handlers implement `app.EventHandler` and join the fx group `telemetry_event_handlers` (`telemetry.EventHandlersGroup`); alerting (#14) is the first. Handler errors are logged and do not undo the store.
+- **Storage failure** (M1 limit): three retries (0.2 s, 1 s, 3 s), then an `error` log "telemetry message lost" and the message is acknowledged. Retention is not implemented yet.
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `MQTT_URL` | `mqtt://127.0.0.1:1883` | Broker, `mqtt://` or `tls://`; no credentials in the URL |
+| `MQTT_USER` | empty | Broker user; empty connects without credentials |
+| `MQTT_PASSWORD` | empty | Broker password; never logged |
+| `MQTT_CLIENT_ID` | `dolen-backend` | Fixed id that keeps the broker session; letters, digits, dashes |
+
+Integration test: `go test ./test/` starts Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config) and publishes real messages.
+
 ## Queries (sqlc)
 
 SQL lives in `internal/<context>/adapters/queries.sql`; `sqlc.yaml` reads the schema from `migrations/`. Regenerate after changing either, and commit the output:
@@ -56,7 +76,7 @@ go generate ./...    # runs a pinned sqlc via go run; no install needed
 
 ## Migrations
 
-`migrations/` holds one global [goose](https://github.com/pressly/goose) sequence for every context, embedded in the binary and applied at startup. Add the next numbered file, e.g. `00002_devices.sql`, with `-- +goose Up` and `-- +goose Down` sections. Never edit a migration that is merged.
+`migrations/` holds one global [goose](https://github.com/pressly/goose) sequence for every context, embedded in the binary and applied at startup. Add the next numbered file, e.g. `00004_alerting.sql`, with `-- +goose Up` and `-- +goose Down` sections. Never edit a migration that is merged.
 
 ## Run
 
