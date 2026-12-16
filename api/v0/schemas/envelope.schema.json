@@ -20,9 +20,9 @@
       "$ref": "#/$defs/utcTimestamp"
     },
     "msg_id": {
-      "description": "Unique per message, reused on redelivery; consumers dedup on it. UUID, lowercase; UUIDv7 recommended.",
+      "description": "Unique per message, reused on redelivery; consumers dedup on (msg_id, ts). Lowercase UUIDv7, required (ADR 0005).",
       "type": "string",
-      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     }
   },
   "$defs": {
