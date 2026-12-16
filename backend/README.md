@@ -32,6 +32,28 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
 
 `GET /healthz` returns 200 `{"status":"ok"}` when Postgres answers a ping, 503 otherwise. `server -healthcheck` probes it on loopback for the container healthcheck.
 
+## devices
+
+`internal/devices` is the hub and node registry: which hubs and power nodes exist and when each was last heard from. Ids are the contract's opaque generated ids (`api/v0`, `^[a-z0-9][a-z0-9-]{0,62}$`); no personal data.
+
+- **Commands** on `*app.Service`: `RecordHeartbeat(ctx, hubID, at)` and `RecordNodeSeen(ctx, hubID, nodeID, at)`. The telemetry ingest (#13) calls them through an interface in its own app layer. `at` is the time the backend received the message, not the agent's `ts`. Last-seen only moves forward, so replayed buffered messages never make a device look older.
+- **Auto-register (M1 only)**: a hub, or a node, is registered on its first message. The only gate is the Mosquitto dev password; pairing replaces this later.
+- **Query** `LastSeen(ctx, hubID) (time.Time, error)`, returning `domain.ErrHubNotFound` for an unknown hub. Alerting (#14) declares a one-method interface for it in `alerting/app` and binds `*app.Service` to it with `fx.As`.
+- **HTTP** `GET /hubs`:
+
+```json
+{"hubs":[{"id":"hub-7f3a9c","first_seen":"2026-12-16T10:00:00Z","last_seen":"2026-12-16T10:05:00Z",
+  "nodes":[{"id":"node-1","first_seen":"2026-12-16T10:01:00Z","last_seen":"2026-12-16T10:05:00Z"}]}]}
+```
+
+## Queries (sqlc)
+
+SQL lives in `internal/<context>/adapters/queries.sql`; `sqlc.yaml` reads the schema from `migrations/`. Regenerate after changing either, and commit the output:
+
+```sh
+go generate ./...    # runs a pinned sqlc via go run; no install needed
+```
+
 ## Migrations
 
 `migrations/` holds one global [goose](https://github.com/pressly/goose) sequence for every context, embedded in the binary and applied at startup. Add the next numbered file, e.g. `00002_devices.sql`, with `-- +goose Up` and `-- +goose Down` sections. Never edit a migration that is merged.
@@ -40,7 +62,8 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
 
 ```sh
 make up                                  # whole stack in Docker, from the repo root
-go test -race ./...                      # unit tests, no Docker needed
+go test -race ./...                      # all tests; Postgres adapter tests start a container via
+                                         # testcontainers-go and skip when Docker is unavailable
 DATABASE_URL=postgres://dolen:dolen-dev-only@127.0.0.1:5432/dolen?sslmode=disable \
   LOG_FORMAT=text HTTP_ADDR=127.0.0.1:8081 go run ./cmd/server   # against the compose Postgres
 ```

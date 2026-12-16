@@ -18,12 +18,14 @@ import (
 func RunMigrations(lc fx.Lifecycle, pool *pgxpool.Pool, log *slog.Logger) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			return migrate(ctx, pool, log)
+			return Migrate(ctx, pool, log)
 		},
 	})
 }
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
+// Migrate applies every pending embedded migration. Integration tests call it
+// to build the real schema in a throwaway database.
+func Migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 	db := stdlib.OpenDBFromPool(pool) // closing db leaves the pool open
 	defer func() { _ = db.Close() }()
 
