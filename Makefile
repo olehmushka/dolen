@@ -1,0 +1,28 @@
+# Dolen developer commands. Run `make` for the list.
+
+COMPOSE ?= docker compose -f deploy/compose/compose.yaml --env-file .env
+
+.DEFAULT_GOAL := help
+.PHONY: help up down logs test
+
+help: ## List targets
+	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-6s %s\n", $$1, $$2}'
+
+.env:
+	cp .env.example .env
+	@echo "Created .env from .env.example (dev-only credentials)."
+
+up: .env ## Start Postgres and Mosquitto, wait until healthy
+	$(COMPOSE) up -d --wait
+
+down: .env ## Stop the stack (V=1 also deletes its data volumes)
+	$(COMPOSE) down $(if $(V),--volumes)
+
+logs: .env ## Follow logs of all services
+	$(COMPOSE) logs -f
+
+test: .env ## Validate compose and contracts; run Go and Rust tests once they exist
+	$(COMPOSE) config -q
+	@if command -v uv >/dev/null; then uv run api/validate.py; else python3 api/validate.py; fi
+	@if [ -f backend/go.mod ]; then cd backend && go test ./...; else echo "skip go: no backend/go.mod"; fi
+	@if [ -f agent/Cargo.toml ]; then cd agent && cargo test --locked; else echo "skip rust: no agent/Cargo.toml"; fi
