@@ -9,6 +9,7 @@ import (
 
 	"github.com/olehmushka/dolen/backend/internal/devices"
 	"github.com/olehmushka/dolen/backend/internal/platform"
+	"github.com/olehmushka/dolen/backend/internal/telemetry"
 )
 
 func main() {
@@ -19,5 +20,6 @@ func main() {
 		fx.WithLogger(platform.NewFxLogger),
 		platform.Module,
 		devices.Module,
+		telemetry.Module,
 	).Run()
 }

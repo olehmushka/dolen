@@ -6,7 +6,19 @@ package db
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Heartbeat struct {
+	MsgID        pgtype.UUID
+	HubID        string
+	Ts           time.Time
+	ReceivedAt   time.Time
+	AgentVersion string
+	UptimeS      int64
+	Buffered     pgtype.Int8
+}
 
 type Hub struct {
 	ID          string
@@ -14,9 +26,44 @@ type Hub struct {
 	LastSeenAt  time.Time
 }
 
+type NetworkCheck struct {
+	MsgID      pgtype.UUID
+	HubID      string
+	Ts         time.Time
+	ReceivedAt time.Time
+	CheckKind  string
+	Target     string
+	Ok         bool
+	LatencyMs  pgtype.Float8
+	Error      pgtype.Text
+}
+
 type Node struct {
 	HubID       string
 	ID          string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+}
+
+type PowerOutage struct {
+	MsgID      pgtype.UUID
+	HubID      string
+	NodeID     string
+	Ts         time.Time
+	ReceivedAt time.Time
+	State      string
+	StartedAt  time.Time
+	EndedAt    pgtype.Timestamptz
+}
+
+type PowerReading struct {
+	MsgID        pgtype.UUID
+	HubID        string
+	NodeID       string
+	Ts           time.Time
+	ReceivedAt   time.Time
+	MainsPresent bool
+	PowerW       float64
+	CurrentA     pgtype.Float8
+	VoltageV     pgtype.Float8
 }
