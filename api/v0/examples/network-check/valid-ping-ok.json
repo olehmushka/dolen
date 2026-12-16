@@ -1,0 +1,11 @@
+{
+  "schema_version": "v0",
+  "kind": "network_check",
+  "hub_id": "hub-7f3a9c",
+  "ts": "2026-12-16T10:01:00Z",
+  "msg_id": "019b2a3d-0000-7a00-8b00-000000000001",
+  "check": "ping",
+  "target": "1.1.1.1",
+  "ok": true,
+  "latency_ms": 14.2
+}

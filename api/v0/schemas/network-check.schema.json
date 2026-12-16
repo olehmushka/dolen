@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dolen.local/api/v0/network-check.schema.json",
+  "title": "Network check result",
+  "description": "Published by the hub agent on dolen/v0/<hub_id>/network/check after each ping or DNS check.",
+  "allOf": [{ "$ref": "envelope.schema.json" }],
+  "type": "object",
+  "required": ["kind", "check", "target", "ok", "latency_ms"],
+  "properties": {
+    "kind": { "const": "network_check" },
+    "check": { "enum": ["ping", "dns"] },
+    "target": {
+      "description": "Configured public host or resolver that was checked, e.g. 1.1.1.1 or example.com. Never a LAN address.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253
+    },
+    "ok": { "type": "boolean" },
+    "latency_ms": {
+      "description": "Round trip in milliseconds; null when the check failed.",
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "error": { "description": "Short failure reason when ok is false.", "type": "string", "maxLength": 256 }
+  }
+}

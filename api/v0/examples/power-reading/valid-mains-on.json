@@ -1,0 +1,12 @@
+{
+  "schema_version": "v0",
+  "kind": "power_reading",
+  "hub_id": "hub-7f3a9c",
+  "ts": "2026-12-16T10:03:00Z",
+  "msg_id": "019b2a3e-0000-7a00-8b00-000000000001",
+  "node_id": "node-01",
+  "mains_present": true,
+  "power_w": 412.5,
+  "current_a": 1.79,
+  "voltage_v": 230.4
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": "v0",
+  "kind": "heartbeat",
+  "hub_id": "hub-7f3a9c",
+  "ts": "2026-12-16T10:00:00Z",
+  "agent_version": "0.1.0",
+  "uptime_s": 3600
+}
