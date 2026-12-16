@@ -66,6 +66,32 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
 
 Integration test: `go test ./test/` starts Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config) and publishes real messages.
 
+## alerting
+
+`internal/alerting` opens an alert when a hub's internet is down or a power node loses mains, resolves it on recovery, and logs each change. Notifications come in M2.
+
+- **internet_down** (one per hub) opens when either holds for longer than `ALERT_INTERNET_DOWN_AFTER`:
+  - `cause: checks_failing`: the latest result of every check target (`check` + `target`) failed. One target still ok keeps it closed, so a single dead resolver does not page. Flapping inside the threshold opens nothing.
+  - `cause: hub_silent`: nothing heard from the hub (devices last-seen).
+
+  It resolves as soon as the hub is heard and at least one target's latest result is ok; no threshold on the way back. `opened_at` is when the condition began.
+- **power_outage** (one per node) opens on `power_outage` `state=started` (`opened_at` = `started_at`) and resolves on `ended` (`resolved_at` = `ended_at`). No threshold: the node debounces.
+- **Inputs**: telemetry events (fx group `telemetry_event_handlers`) plus a tick every `ALERT_EVAL_INTERVAL` that reads every hub's last-seen from devices and evaluates all hubs. Durations use the backend clock (`received_at`, last-seen); the agent's `ts` only orders results, so a replayed older result never overrides a newer one. At most 16 check targets are kept per hub.
+- **Storage**: table `alerts`; a partial unique index keeps one open alert per `(kind, hub_id, node_id)`, so opening is idempotent. A failed write is retried on the next event or tick.
+- **Log**: `info` lines `alert opened` / `alert resolved` with `kind`, `hub_id`, `node_id` (power), `cause`, `opened_at` or `resolved_at`.
+- **M1 limit**: rule state is in memory. At start, open internet_down alerts are reloaded and resolve after the hub's next ok check; a failure streak that had not reached the threshold before a restart starts counting again.
+- **HTTP** `GET /alerts?state=open` (default; oldest first, at most 1000) or `?state=resolved` (most recent first, at most 100); any other `state` is a 400:
+
+```json
+{"alerts":[{"id":1,"kind":"internet_down","state":"open","hub_id":"hub-7f3a9c","cause":"checks_failing",
+  "opened_at":"2026-12-16T10:00:00Z","resolved_at":null}]}
+```
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `ALERT_INTERNET_DOWN_AFTER` | `2m` | Internet-down threshold (M1 decision: 2 minutes, configurable) |
+| `ALERT_EVAL_INTERVAL` | `15s` | How often all hubs are evaluated |
+
 ## Queries (sqlc)
 
 SQL lives in `internal/<context>/adapters/queries.sql`; `sqlc.yaml` reads the schema from `migrations/`. Regenerate after changing either, and commit the output:
@@ -76,7 +102,7 @@ go generate ./...    # runs a pinned sqlc via go run; no install needed
 
 ## Migrations
 
-`migrations/` holds one global [goose](https://github.com/pressly/goose) sequence for every context, embedded in the binary and applied at startup. Add the next numbered file, e.g. `00004_alerting.sql`, with `-- +goose Up` and `-- +goose Down` sections. Never edit a migration that is merged.
+`migrations/` holds one global [goose](https://github.com/pressly/goose) sequence for every context, embedded in the binary and applied at startup. Add the next numbered file, e.g. `00005_<context>.sql`, with `-- +goose Up` and `-- +goose Down` sections. Never edit a migration that is merged.
 
 ## Run
 

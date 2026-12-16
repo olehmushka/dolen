@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/olehmushka/dolen/backend/internal/alerting"
 	"github.com/olehmushka/dolen/backend/internal/devices"
 	"github.com/olehmushka/dolen/backend/internal/platform"
 	"github.com/olehmushka/dolen/backend/internal/telemetry"
@@ -21,5 +22,6 @@ func main() {
 		platform.Module,
 		devices.Module,
 		telemetry.Module,
+		alerting.Module,
 	).Run()
 }

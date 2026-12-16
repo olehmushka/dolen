@@ -8,6 +8,16 @@ import (
 	"time"
 )
 
+type Alert struct {
+	ID         int64
+	Kind       string
+	HubID      string
+	NodeID     string
+	Cause      string
+	OpenedAt   time.Time
+	ResolvedAt *time.Time
+}
+
 type Heartbeat struct {
 	MsgID        string
 	HubID        string

@@ -10,6 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Alert struct {
+	ID         int64
+	Kind       string
+	HubID      string
+	NodeID     string
+	Cause      string
+	OpenedAt   time.Time
+	ResolvedAt pgtype.Timestamptz
+}
+
 type Heartbeat struct {
 	MsgID        pgtype.UUID
 	HubID        string
