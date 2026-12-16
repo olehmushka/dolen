@@ -12,8 +12,8 @@ help: ## List targets
 	cp .env.example .env
 	@echo "Created .env from .env.example (dev-only credentials)."
 
-up: .env ## Start Postgres and Mosquitto, wait until healthy
-	$(COMPOSE) up -d --wait
+up: .env ## Build and start Postgres, Mosquitto and the backend, wait until healthy
+	$(COMPOSE) up -d --build --wait
 
 down: .env ## Stop the stack (V=1 also deletes its data volumes)
 	$(COMPOSE) down $(if $(V),--volumes)
