@@ -22,7 +22,7 @@ Which issues need your machine: the Compose stack, integration and end-to-end te
 
 ## 3. Review (your main time cost)
 
-- Once a day, go through the draft PRs: read the diff, mark ready (the Claude security job runs on ready PRs), merge.
+- Once a day, go through the draft PRs: read the diff and the `/security-review` findings in the PR description, mark ready, merge.
 - Something wrong: comment on the PR. The thread watching it pushes the fix.
 - Agents ask in one batched question; answer it in one reply. Don't chat in threads otherwise.
 
