@@ -1,0 +1,15 @@
+# sqlc (ADR 0004): generate with `go generate ./...`; generated code is committed.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: internal/devices/adapters/queries.sql
+    gen:
+      go:
+        package: db
+        out: internal/devices/adapters/db
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time

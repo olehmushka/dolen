@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/olehmushka/dolen/backend/internal/devices"
 	"github.com/olehmushka/dolen/backend/internal/platform"
 )
 
@@ -17,5 +18,6 @@ func main() {
 	fx.New(
 		fx.WithLogger(platform.NewFxLogger),
 		platform.Module,
+		devices.Module,
 	).Run()
 }
