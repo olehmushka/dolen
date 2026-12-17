@@ -69,6 +69,21 @@ Roles are hats; today Oleh wears all human hats.
 - **Milestone doc**: `docs/milestones/mNN.md`: goal, exit criteria, issues, risks; closed with a short retro.
 - **Labels**: `type:feat|bug|chore|spec|security`, `area:backend|agent|firmware|infra|docs`, `agent-ok`, `human-only`. Milestones use GitHub milestones.
 
+## Writing specs
+
+New spec text uses a light form of Simplified Technical English (ASD-STE100 style), decided 2026-12-17. It applies to new briefs, ADRs and milestone docs. It does not apply to code, commit messages or chat. Do not rewrite existing docs to follow it.
+
+1. Write one instruction in one sentence of 20 words or fewer.
+2. Write descriptions in sentences of 25 words or fewer.
+3. Use the active voice. Name who does the action.
+4. Use only terms from [glossary.md](glossary.md). Give each word one meaning. Add new terms to the glossary in the same PR.
+5. Use "must", "must not" and "may" as the glossary defines them. Do not use "should" in a requirement.
+6. Write steps as a numbered list, one action per step.
+7. Do not use idioms, slang or phrasal verbs when a single verb exists ("start", not "kick off").
+8. Keep paragraphs to 6 sentences or fewer.
+
+The writer checks the text before the PR. There is no CI check and no paid checker. The official ASD dictionary is not used: it has no software terms. Add a free linter (Vale) only if the style drifts.
+
 ## Releases
 
 Manual and human-run, guided by `docs/playbooks/release.md` (agent drafts, Oleh rehearses once): preconditions, tag, pre-flight, deploy commands, verify, rollback, record in `docs/releases.md`. `docs/playbooks/bootstrap.md` covers a fresh environment.
