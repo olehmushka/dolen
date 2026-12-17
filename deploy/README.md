@@ -6,7 +6,7 @@ Infrastructure as code and the local Docker Compose stack. Anything that touches
 
 `deploy/compose/compose.yaml` runs Postgres ([ADR 0001](../docs/adr/0001-storage-postgres.md)), Mosquitto ([ADR 0002](../docs/adr/0002-mqtt-broker-mosquitto.md)), the Go backend and the Rust agent for development.
 
-Needs Docker with Compose v2 and `make`. From the repo root:
+Needs Docker with Compose v2 and `make`. New machine: follow [docs/playbooks/bootstrap.md](../docs/playbooks/bootstrap.md). From the repo root:
 
 ```sh
 make up      # first run copies .env.example to .env; builds the backend and agent, waits until all services are up
@@ -14,6 +14,7 @@ make logs    # follow logs
 make down    # stop, keep data
 make down V=1  # stop and delete the data volumes
 make test    # compose config, api contract examples, Go and Rust tests when present
+make e2e     # integration tests MQTT -> Postgres -> alert on throwaway containers
 ```
 
 | Service | Host address | Credentials |
