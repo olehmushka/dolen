@@ -38,8 +38,8 @@ func get(t *testing.T, svc *fakeLister, url string) *httptest.ResponseRecorder {
 func TestAlertsOpen(t *testing.T) {
 	opened := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	svc := &fakeLister{alerts: []domain.Alert{
-		{ID: 1, Kind: domain.KindInternetDown, HubID: "hub-1", Cause: domain.CauseChecksFailing, OpenedAt: opened},
-		{ID: 2, Kind: domain.KindPowerOutage, HubID: "hub-1", NodeID: "node-01", OpenedAt: opened},
+		{ID: "019b2a40-0000-7000-8000-000000000001", Kind: domain.KindInternetDown, HubID: "hub-1", Cause: domain.CauseChecksFailing, OpenedAt: opened},
+		{ID: "019b2a40-0000-7000-8000-000000000002", Kind: domain.KindPowerOutage, HubID: "hub-1", NodeID: "node-01", OpenedAt: opened},
 	}}
 	for _, url := range []string{"/alerts", "/alerts?state=open"} {
 		rec := get(t, svc, url)
@@ -47,8 +47,8 @@ func TestAlertsOpen(t *testing.T) {
 			t.Fatalf("%s: code %d state %q", url, rec.Code, svc.gotState)
 		}
 		want := `{"alerts":[` +
-			`{"id":1,"kind":"internet_down","state":"open","hub_id":"hub-1","cause":"checks_failing","opened_at":"2026-12-16T10:00:00Z","resolved_at":null},` +
-			`{"id":2,"kind":"power_outage","state":"open","hub_id":"hub-1","node_id":"node-01","opened_at":"2026-12-16T10:00:00Z","resolved_at":null}]}`
+			`{"id":"019b2a40-0000-7000-8000-000000000001","kind":"internet_down","state":"open","hub_id":"hub-1","cause":"checks_failing","opened_at":"2026-12-16T10:00:00Z","resolved_at":null},` +
+			`{"id":"019b2a40-0000-7000-8000-000000000002","kind":"power_outage","state":"open","hub_id":"hub-1","node_id":"node-01","opened_at":"2026-12-16T10:00:00Z","resolved_at":null}]}`
 		if got := strings.TrimSpace(rec.Body.String()); got != want {
 			t.Fatalf("%s body:\n got %s\nwant %s", url, got, want)
 		}

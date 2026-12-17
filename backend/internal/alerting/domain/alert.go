@@ -45,7 +45,8 @@ const (
 // Alert is one incident: opened once, resolved once. At most one alert per
 // (Kind, HubID, NodeID) is open at a time.
 type Alert struct {
-	ID     int64
+	// ID is a UUIDv7 that storage assigns (ADR 0005); empty until stored.
+	ID     string
 	Kind   Kind
 	HubID  string
 	NodeID string // empty for internet_down

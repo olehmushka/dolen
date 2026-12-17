@@ -9,7 +9,7 @@ import (
 )
 
 type Alert struct {
-	ID         int64
+	ID         string
 	Kind       string
 	HubID      string
 	NodeID     string

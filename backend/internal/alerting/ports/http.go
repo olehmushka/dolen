@@ -19,7 +19,7 @@ type AlertLister interface {
 }
 
 type alertJSON struct {
-	ID         int64      `json:"id"`
+	ID         string     `json:"id"` // UUIDv7
 	Kind       string     `json:"kind"`
 	State      string     `json:"state"`
 	HubID      string     `json:"hub_id"`

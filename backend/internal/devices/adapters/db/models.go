@@ -11,7 +11,7 @@ import (
 )
 
 type Alert struct {
-	ID         int64
+	ID         pgtype.UUID
 	Kind       string
 	HubID      string
 	NodeID     string

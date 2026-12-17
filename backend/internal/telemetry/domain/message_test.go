@@ -137,6 +137,8 @@ func TestParseRejects(t *testing.T) {
 		{"bad state", "dolen/v0/hub-a/power/n1/outage", outage(`,"state":"maybe","started_at":"2026-12-16T09:00:00Z"`)},
 		{"ended before started", "dolen/v0/hub-a/power/n1/outage",
 			outage(`,"state":"ended","started_at":"2026-12-16T09:00:00Z","ended_at":"2026-12-16T08:00:00Z"`)},
+		{"msg_id uuid v4", hbTopic, []byte(strings.Replace(string(hb("")), `-7f60-`, `-4f60-`, 1))},
+		{"msg_id bad variant", hbTopic, []byte(strings.Replace(string(hb("")), `-8a1b-`, `-ca1b-`, 1))},
 		{"impossible date", "dolen/v0/hub-a/power/n1/outage", outage(`,"state":"started","started_at":"2026-02-30T09:00:00Z"`)},
 	}
 	for _, c := range cases {

@@ -51,8 +51,8 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
 `internal/telemetry` ingests the v0 contract ([api/README.md](../api/README.md)) from MQTT and stores it in Postgres.
 
 - **Subscriber** (`ports/mqtt.go`, `eclipse/paho.golang` autopaho, MQTT 5): subscribes `dolen/v0/+/#` at QoS 1 with a fixed client id and a 1 h broker session, so Mosquitto queues messages while the backend restarts. Messages are handled one at a time; paho acknowledges each after the handler returns.
-- **Untrusted input**: `domain.Parse` checks the topic shape, a 4 KiB payload cap, UTF-8, then every schema rule by hand (no JSON Schema library). Ids in the topic must equal the payload's. A rejected message gets one `warn` log line with a truncated topic, its size and the rule that failed; the payload is never logged. The handler also recovers from panics. `domain` tests run every `api/v0/examples` file, so Go drift from the contract fails CI.
-- **Storage**: one table per kind (`heartbeats`, `network_checks`, `power_readings`, `power_outages`), `msg_id` primary key, `INSERT ... ON CONFLICT (msg_id) DO NOTHING`. Only validated fields are stored; unknown fields are dropped. `ts` is the producer's clock, `received_at` the backend's.
+- **Untrusted input**: `domain.Parse` checks the topic shape, a 4 KiB payload cap, UTF-8, then every schema rule by hand (no JSON Schema library); `msg_id` must be a lowercase UUIDv7. Ids in the topic must equal the payload's. A rejected message gets one `warn` log line with a truncated topic, its size and the rule that failed; the payload is never logged. The handler also recovers from panics. `domain` tests run every `api/v0/examples` file, so Go drift from the contract fails CI.
+- **Storage**: one table per kind (`heartbeats`, `network_checks`, `power_readings`, `power_outages`), primary key `(msg_id, ts)` (ADR 0005, ready for time partitioning), `INSERT ... ON CONFLICT (msg_id, ts) DO NOTHING`. Only validated fields are stored; unknown fields are dropped. `ts` is the producer's clock, `received_at` the backend's.
 - **Devices**: every valid message, duplicates included, moves last-seen via `RecordHeartbeat` (hub topics) or `RecordNodeSeen` (power topics), with `received_at`.
 - **Events**: a newly stored message raises `domain.HeartbeatRecorded`, `NetworkCheckRecorded`, `PowerReadingRecorded` or `PowerOutageRecorded`; duplicates raise nothing. Handlers implement `app.EventHandler` and join the fx group `telemetry_event_handlers` (`telemetry.EventHandlersGroup`); alerting (#14) is the first. Handler errors are logged and do not undo the store.
 - **Storage failure** (M1 limit): three retries (0.2 s, 1 s, 3 s), then an `error` log "telemetry message lost" and the message is acknowledged. Retention is not implemented yet.
@@ -80,10 +80,10 @@ Integration test: `go test ./test/` starts Postgres and Mosquitto (with `deploy/
 - **Storage**: table `alerts`; a partial unique index keeps one open alert per `(kind, hub_id, node_id)`, so opening is idempotent. A failed write is retried on the next event or tick.
 - **Log**: `info` lines `alert opened` / `alert resolved` with `kind`, `hub_id`, `node_id` (power), `cause`, `opened_at` or `resolved_at`.
 - **M1 limit**: rule state is in memory. At start, open internet_down alerts are reloaded and resolve after the hub's next ok check; a failure streak that had not reached the threshold before a restart starts counting again.
-- **HTTP** `GET /alerts?state=open` (default; oldest first, at most 1000) or `?state=resolved` (most recent first, at most 100); any other `state` is a 400:
+- **HTTP** `GET /alerts?state=open` (default; oldest first, at most 1000) or `?state=resolved` (most recent first, at most 100); any other `state` is a 400. `id` is a UUIDv7 string from Postgres `uuidv7()` (ADR 0005):
 
 ```json
-{"alerts":[{"id":1,"kind":"internet_down","state":"open","hub_id":"hub-7f3a9c","cause":"checks_failing",
+{"alerts":[{"id":"019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b","kind":"internet_down","state":"open","hub_id":"hub-7f3a9c","cause":"checks_failing",
   "opened_at":"2026-12-16T10:00:00Z","resolved_at":null}]}
 ```
 

@@ -29,7 +29,7 @@ Every message carries these fields ([envelope](v0/schemas/envelope.schema.json))
 | `kind` | string | message type, matches the topic |
 | `hub_id` | string | opaque generated id, `^[a-z0-9][a-z0-9-]{0,62}$` |
 | `ts` | string | RFC 3339 in UTC, must end in `Z`; when the producer created the message |
-| `msg_id` | string | lowercase UUID, unique per message; UUIDv7 recommended (time-ordered) |
+| `msg_id` | string | lowercase UUIDv7, required (time-ordered, [ADR 0005](../docs/adr/0005-ids-and-offline-resilience.md)); unique per message |
 
 ### Messages
 
@@ -40,7 +40,7 @@ Every message carries these fields ([envelope](v0/schemas/envelope.schema.json))
 
 ### Delivery and dedup
 
-QoS 1 delivers at least once, and the agent replays its buffer after a broker outage. A message keeps its `msg_id` across every redelivery, so consumers store each `msg_id` once and ignore repeats.
+QoS 1 delivers at least once, and the agent replays its buffer after a broker outage. A message keeps its `msg_id` and `ts` across every redelivery (the producer fixes both when it creates the message), so consumers store each `(msg_id, ts)` once and ignore repeats.
 
 ### Compatibility
 

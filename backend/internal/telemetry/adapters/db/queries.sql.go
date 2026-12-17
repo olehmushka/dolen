@@ -13,7 +13,7 @@ import (
 const insertHeartbeat = `-- name: InsertHeartbeat :execrows
 INSERT INTO heartbeats (msg_id, hub_id, ts, received_at, agent_version, uptime_s, buffered)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (msg_id) DO NOTHING
+ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertHeartbeatParams struct {
@@ -45,7 +45,7 @@ func (q *Queries) InsertHeartbeat(ctx context.Context, arg InsertHeartbeatParams
 const insertNetworkCheck = `-- name: InsertNetworkCheck :execrows
 INSERT INTO network_checks (msg_id, hub_id, ts, received_at, check_kind, target, ok, latency_ms, error)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (msg_id) DO NOTHING
+ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertNetworkCheckParams struct {
@@ -81,7 +81,7 @@ func (q *Queries) InsertNetworkCheck(ctx context.Context, arg InsertNetworkCheck
 const insertPowerOutage = `-- name: InsertPowerOutage :execrows
 INSERT INTO power_outages (msg_id, hub_id, node_id, ts, received_at, state, started_at, ended_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (msg_id) DO NOTHING
+ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertPowerOutageParams struct {
@@ -115,7 +115,7 @@ func (q *Queries) InsertPowerOutage(ctx context.Context, arg InsertPowerOutagePa
 const insertPowerReading = `-- name: InsertPowerReading :execrows
 INSERT INTO power_readings (msg_id, hub_id, node_id, ts, received_at, mains_present, power_w, current_a, voltage_v)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (msg_id) DO NOTHING
+ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertPowerReadingParams struct {
