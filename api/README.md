@@ -59,4 +59,4 @@ python3 api/validate.py    # needs jsonschema 4.23 installed
 uv run api/validate.py     # or let uv fetch it
 ```
 
-The script checks that every schema is valid, every `valid-*.json` example passes and every `invalid-*.json` example fails. It runs offline and exits non-zero on any mismatch. It is not in CI yet. The Go tests (`backend/internal/telemetry/domain`) run every example through the backend's parser; the Rust tests (`agent/crates/dolen-agent/tests/contract.rs`) do the same for `heartbeat` and `network_check`, the two messages the agent produces.
+The script checks that every schema is valid, every `valid-*.json` example passes and every `invalid-*.json` example fails. It runs offline and exits non-zero on any mismatch. It is not in CI yet. The Go tests (`backend/internal/telemetry/domain`) run every example through the backend's parser; the Rust tests (`agent/crates/dolen-agent/tests/contract.rs`) do the same for `heartbeat` and `network_check`, the two messages the agent produces. The simulated power node's tests (`scripts/sim-power-node/test_sim.py`) validate the `power_reading` and `power_outage` messages it builds against these schemas.
