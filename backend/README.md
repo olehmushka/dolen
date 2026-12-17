@@ -71,10 +71,12 @@ Integration tests: `make e2e` (from the repo root) or `go test ./test/` start Po
 `internal/alerting` opens an alert when a hub's internet is down or a power node loses mains, resolves it on recovery, and logs each change. Notifications come in M2.
 
 - **internet_down** (one per hub) opens when either holds for longer than `ALERT_INTERNET_DOWN_AFTER`:
-  - `cause: checks_failing`: the latest result of every check target (`check` + `target`) failed. One target still ok keeps it closed, so a single dead resolver does not page. Flapping inside the threshold opens nothing.
+  - `cause: checks_failing`: the latest result of every live check target (`check` + `target`) failed. One live target still ok keeps it closed, so a single dead resolver does not page. Flapping inside the threshold opens nothing.
   - `cause: hub_silent`: nothing heard from the hub (devices last-seen).
 
-  It resolves as soon as the hub is heard and at least one target's latest result is ok; no threshold on the way back. `opened_at` is when the condition began.
+  It resolves as soon as the hub is heard and at least one live target's latest result is ok (a hub that never sent a check resolves on being heard); no threshold on the way back. `opened_at` is when the condition began: for `checks_failing`, when the last live target started failing.
+
+  **Expiry**: a target is live while its latest result was received no more than `ALERT_INTERNET_DOWN_AFTER` before the hub was last heard (backend clock). A target the agent stops reporting (removed from its config, dropped by a buffer or a new agent version) expires, so an old "ok" cannot block the alert or resolve it. Expiry counts from last-seen, not now: while the hub is silent nothing expires, and silence stays `hub_silent`. With no live target, `checks_failing` does not open: a hub heard but sending no checks is not evidence of an outage.
 - **power_outage** (one per node) opens on `power_outage` `state=started` (`opened_at` = `started_at`) and resolves on `ended` (`resolved_at` = `ended_at`). No threshold: the node debounces.
 - **Inputs**: telemetry events (fx group `telemetry_event_handlers`) plus a tick every `ALERT_EVAL_INTERVAL` that reads every hub's last-seen from devices and evaluates all hubs. Durations use the backend clock (`received_at`, last-seen); the agent's `ts` only orders results, so a replayed older result never overrides a newer one. At most 16 check targets are kept per hub.
 - **Storage**: table `alerts`; a partial unique index keeps one open alert per `(kind, hub_id, node_id)`, so opening is idempotent. A failed write is retried on the next event or tick.
@@ -89,7 +91,7 @@ Integration tests: `make e2e` (from the repo root) or `go test ./test/` start Po
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `ALERT_INTERNET_DOWN_AFTER` | `2m` | Internet-down threshold (M1 decision: 2 minutes, configurable) |
+| `ALERT_INTERNET_DOWN_AFTER` | `2m` | Internet-down threshold (M1 decision: 2 minutes, configurable); also the check-target expiry |
 | `ALERT_EVAL_INTERVAL` | `15s` | How often all hubs are evaluated |
 
 ## Queries (sqlc)

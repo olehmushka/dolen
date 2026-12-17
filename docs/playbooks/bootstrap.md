@@ -68,12 +68,11 @@ wait;    curl -s '127.0.0.1:8080/alerts?state=resolved'   # the same alert with 
 The agent pings public hosts. To fake an outage without cutting your own internet, point its checks at a documentation address that never answers.
 
 1. In `deploy/compose/agent/agent.toml`, set `ping = ["192.0.2.1"]` and the DNS `server = "192.0.2.1"`.
-2. Recreate the agent **and the backend**:
+2. Recreate the agent only:
    ```sh
-   docker compose -f deploy/compose/compose.yaml --env-file .env up -d --wait --force-recreate agent backend
+   docker compose -f deploy/compose/compose.yaml --env-file .env up -d --wait --force-recreate agent
    ```
-   The backend must restart too. It keeps each target's latest result in memory (M1 limit), and the rule needs every known target failing. Without a restart, the old targets 1.1.1.1 and 9.9.9.9 stay "ok" forever, and no alert opens.
-3. Wait a little over 2 minutes (`ALERT_INTERNET_DOWN_AFTER`, default `2m`), then `curl -s 127.0.0.1:8080/alerts`: one `internet_down` alert with `cause: checks_failing`.
+3. Wait a little over 2 minutes (`ALERT_INTERNET_DOWN_AFTER`, default `2m`), then `curl -s 127.0.0.1:8080/alerts`: one `internet_down` alert with `cause: checks_failing`. The old targets' "ok" results expire after the same 2 minutes, because the agent no longer reports them.
 4. Undo the change (`git checkout deploy/compose/agent/agent.toml`) and recreate the agent only (`... up -d --force-recreate agent`). The alert resolves after the first successful check, within about 10 seconds.
 
 ## 6. Run the tests
