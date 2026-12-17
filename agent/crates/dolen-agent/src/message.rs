@@ -67,7 +67,7 @@ pub struct Heartbeat {
     pub hub_id: String,
     /// RFC 3339 UTC ending in `Z`.
     pub ts: String,
-    /// Lowercase UUID; this agent always sends UUIDv7 (ADR 0005).
+    /// Lowercase UUIDv7 (ADR 0005); other versions are rejected.
     pub msg_id: String,
     pub agent_version: String,
     pub uptime_s: u64,
@@ -277,8 +277,8 @@ fn validate_envelope(
     if !is_utc_timestamp(ts) {
         return Err(MessageError::Invalid("ts is not RFC 3339 UTC ending in Z"));
     }
-    if !is_lower_uuid(msg_id) {
-        return Err(MessageError::Invalid("msg_id is not a lowercase UUID"));
+    if !is_lower_uuid_v7(msg_id) {
+        return Err(MessageError::Invalid("msg_id is not a lowercase UUIDv7"));
     }
     Ok(())
 }
@@ -300,12 +300,15 @@ fn is_utc_timestamp(s: &str) -> bool {
     secs.len() == 19 && secs.as_bytes()[10] == b'T' && DateTime::parse_from_rfc3339(s).is_ok()
 }
 
-/// `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
-fn is_lower_uuid(s: &str) -> bool {
+/// `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`:
+/// version 7 and the RFC 9562 variant, the same rule as the backend.
+fn is_lower_uuid_v7(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 36
         && b.iter().enumerate().all(|(i, c)| match i {
             8 | 13 | 18 | 23 => *c == b'-',
+            14 => *c == b'7',
+            19 => matches!(c, b'8' | b'9' | b'a' | b'b'),
             _ => c.is_ascii_digit() || (b'a'..=b'f').contains(c),
         })
 }
@@ -465,8 +468,49 @@ mod tests {
 
     #[test]
     fn uuids() {
-        assert!(is_lower_uuid("019b2a3c-4d5e-7f60-8a1b-2c3d4e5f6a70"));
-        assert!(!is_lower_uuid("019B2A3C-4D5E-7F60-8A1B-2C3D4E5F6A70"));
-        assert!(!is_lower_uuid("019b2a3c4d5e7f608a1b2c3d4e5f6a70"));
+        for ok in [
+            "019b2a3c-4d5e-7f60-8a1b-2c3d4e5f6a70",
+            "019b2a3c-4d5e-7f60-9a1b-2c3d4e5f6a70",
+            "019b2a3c-4d5e-7f60-aa1b-2c3d4e5f6a70",
+            "019b2a3c-4d5e-7f60-ba1b-2c3d4e5f6a70",
+        ] {
+            assert!(is_lower_uuid_v7(ok), "{ok}");
+        }
+        for bad in [
+            "019b2a3c-4d5e-4f60-8a1b-2c3d4e5f6a70",  // v4
+            "019b2a3c-4d5e-1f60-8a1b-2c3d4e5f6a70",  // v1
+            "019b2a3c-4d5e-7f60-ca1b-2c3d4e5f6a70",  // variant c
+            "019b2a3c-4d5e-7f60-7a1b-2c3d4e5f6a70",  // variant 7
+            "00000000-0000-0000-0000-000000000000",  // nil
+            "019B2A3C-4D5E-7F60-8A1B-2C3D4E5F6A70",  // uppercase
+            "019b2a3c4d5e7f608a1b2c3d4e5f6a70",      // no dashes
+            "019b2a3c-4d5e-7f60-8a1b-2c3d4e5f6a7",   // short
+            "019b2a3c-4d5e-7f60-8a1b-2c3d4e5f6a700", // long
+            "",
+        ] {
+            assert!(!is_lower_uuid_v7(bad), "{bad}");
+        }
+    }
+
+    /// `json` with `id`'s version nibble (index 14) set to 4.
+    fn as_v4(json: &[u8], id: &str) -> Vec<u8> {
+        let mut v4 = id.to_string();
+        v4.replace_range(14..15, "4");
+        String::from_utf8(json.to_vec())
+            .unwrap()
+            .replace(id, &v4)
+            .into_bytes()
+    }
+
+    #[test]
+    fn from_json_rejects_non_v7_msg_id() {
+        let want = Err(MessageError::Invalid("msg_id is not a lowercase UUIDv7"));
+        let hb = Heartbeat::new("hub-1", Utc::now(), 0, None);
+        let bytes = as_v4(&hb.to_json().unwrap(), &hb.msg_id);
+        assert_eq!(Heartbeat::from_json(&bytes).map(|_| ()), want);
+
+        let nc = NetworkCheck::new("hub-1", Utc::now(), CheckKind::Dns, "a.b", Err("x".into()));
+        let bytes = as_v4(&nc.to_json().unwrap(), &nc.msg_id);
+        assert_eq!(NetworkCheck::from_json(&bytes).map(|_| ()), want);
     }
 }
