@@ -36,6 +36,7 @@ docs/       vision, process, milestones, adr, playbooks, security
 - Run `/security-review` on your diff before asking for review; note findings in the PR.
 - End by commenting a 3-line summary on the issue.
 - Ask one batched question when something is ambiguous.
+- New spec text (briefs, ADRs, milestone docs) follows "Writing specs" in `docs/process.md` and the terms in `docs/glossary.md`. Do not rewrite old docs.
 
 ## Never
 

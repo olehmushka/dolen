@@ -2,6 +2,9 @@ name: Task
 description: A task brief, sized to one agent session
 labels: []
 body:
+  - type: markdown
+    attributes:
+      value: Write in short, active sentences with terms from docs/glossary.md. Rules are in "Writing specs" in docs/process.md.
   - type: textarea
     id: goal
     attributes:
@@ -29,7 +32,7 @@ body:
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Testable statements. A task without these goes back to spec.
+      description: Testable statements, one per line, with "must" or "must not". A task without these goes back to spec.
       value: |
         - [ ] 
     validations:

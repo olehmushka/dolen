@@ -4,6 +4,8 @@
 - Date: YYYY-MM-DD
 - Deciders: Oleh
 
+<!-- Write in short, active sentences with terms from docs/glossary.md. See "Writing specs" in docs/process.md. -->
+
 ## Context
 What forces the decision. Constraints: 0 USD tooling, runs on a Raspberry Pi hub where relevant.
 
