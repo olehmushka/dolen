@@ -67,6 +67,7 @@ Unknown keys are errors. Check targets are published as `network_check.target`, 
 - Writes a `heartbeat` (topic `dolen/v0/<hub_id>/heartbeat`) at start, then every `heartbeat_interval_s`. `buffered` is the number of messages still waiting for the broker.
 - Runs every check each `checks.interval_s`, all at once, and writes one `network_check` per target (topic `dolen/v0/<hub_id>/network/check`). A failed check has `ok: false`, `latency_ms: null` and a short `error` (`timeout`, `connection refused`, `nxdomain`, `icmp not permitted`...). When all checks fail in a round it logs a warning.
 - `msg_id` is a UUIDv7 whose timestamp is the same millisecond as `ts` (ADR 0005); `ts` is UTC with milliseconds.
+- The parser (`Heartbeat::from_json`, `NetworkCheck::from_json`, `validate()`) accepts only a lowercase UUIDv7 `msg_id`, the same rule as the backend and the v0 schema.
 - Every message goes to the buffer first; the sender publishes it with QoS 1, retain off. See below.
 - If the broker is down, it reconnects with backoff from 1 s up to 30 s.
 - On SIGTERM or SIGINT it sends MQTT DISCONNECT and exits. A message in flight stays buffered and is sent on the next start.
