@@ -64,7 +64,7 @@ Start order: Postgres ping (retried until the fx start timeout), migrations, HTT
 | `MQTT_PASSWORD` | empty | Broker password; never logged |
 | `MQTT_CLIENT_ID` | `dolen-backend` | Fixed id that keeps the broker session; letters, digits, dashes |
 
-Integration test: `go test ./test/` starts Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config) and publishes real messages.
+Integration tests: `make e2e` (from the repo root) or `go test ./test/` start Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config) and publish real messages. `TestTelemetryIngest` covers storage and bad input; `TestAlertingEndToEnd` runs the full app and reads `GET /alerts` for the internet-down threshold and recovery and a power outage opened and resolved. `make e2e` fails without Docker; plain `go test` skips.
 
 ## alerting
 
