@@ -91,12 +91,35 @@ func TestInternetRule(t *testing.T) {
 			check(160*time.Second, "1.1.1.1", false),
 			{d: 170 * time.Second, check: "ping", target: "1.1.1.1", ok: true, want: Resolve},
 		}},
-		{"one of two targets failing opens nothing", []step{
+		{"one dead target among live ok targets opens nothing", []step{
 			check(0, "1.1.1.1", true),
+			check(0, "8.8.8.8", true),
 			check(0, "9.9.9.9", false),
+			check(time.Minute, "1.1.1.1", true),
 			check(time.Minute, "9.9.9.9", false),
+			check(2*time.Minute, "8.8.8.8", true),
+			check(3*time.Minute, "1.1.1.1", true),
 			check(3*time.Minute, "9.9.9.9", false),
 			tick(3*time.Minute, NoChange, CauseNone),
+			check(10*time.Minute, "8.8.8.8", true),
+			check(10*time.Minute, "9.9.9.9", false),
+			tick(10*time.Minute, NoChange, CauseNone), // 1.1.1.1 expired, 8.8.8.8 still ok
+		}},
+		{"target that stops reporting expires", []step{
+			check(0, "1.1.1.1", true), // A: ok once, then removed from the agent config
+			check(0, "192.0.2.1", false),
+			check(time.Minute, "192.0.2.1", false),
+			check(2*time.Minute, "192.0.2.1", false),
+			tick(2*time.Minute, NoChange, CauseNone), // A still live: exactly staleAfter old
+			// A expired, B failing for longer than the threshold.
+			{d: 2*time.Minute + 10*time.Second, check: "ping", target: "192.0.2.1", want: Open, cause: CauseChecksFailing},
+		}},
+		{"only expired targets and hub still heard opens nothing", []step{
+			check(0, "1.1.1.1", false),
+			seen(time.Minute),
+			seen(3 * time.Minute),
+			seen(10 * time.Minute),
+			tick(10*time.Minute, NoChange, CauseNone),
 		}},
 		{"all targets failing counts from the last one to fail", []step{
 			check(0, "1.1.1.1", false),
@@ -197,5 +220,98 @@ func TestInternetRuleTargetCap(t *testing.T) {
 	}
 	if len(m.checks) != MaxTargetsPerHub {
 		t.Fatalf("targets = %d, want %d", len(m.checks), MaxTargetsPerHub)
+	}
+}
+
+func TestInternetRuleExpiredTargetOpensSinceLiveFailure(t *testing.T) {
+	// A is ok and stops reporting at +10s; B fails from +30s. Since is when
+	// every live target started failing: B's streak, not A's expiry.
+	m := NewHubMonitor(threshold)
+	m.ObserveCheck("ping", "A", true, at(10*time.Second), at(10*time.Second))
+	for d := 30 * time.Second; d <= 3*time.Minute; d += 10 * time.Second {
+		m.ObserveCheck("ping", "B", false, at(d), at(d))
+		got := m.Evaluate(at(d))
+		switch {
+		case d <= 2*time.Minute+30*time.Second: // A live until +2m10s, then B failing for 2m or less
+			if got.Transition != NoChange {
+				t.Fatalf("at +%s: got %+v, want no change", d, got)
+			}
+		default:
+			if got.Transition != Open || got.Cause != CauseChecksFailing || !got.Since.Equal(at(30*time.Second)) {
+				t.Fatalf("at +%s: got %+v, want checks_failing since +30s", d, got)
+			}
+			return
+		}
+	}
+	t.Fatal("never opened")
+}
+
+func TestInternetRuleExpiredOKDoesNotResolve(t *testing.T) {
+	m := NewHubMonitor(threshold)
+	m.ObserveCheck("ping", "A", true, at(0), at(0))
+	m.ObserveCheck("ping", "B", false, at(0), at(0))
+	for d := 10 * time.Second; d <= 5*time.Minute; d += 10 * time.Second {
+		m.ObserveCheck("ping", "B", false, at(d), at(d))
+		if got := m.Evaluate(at(d)); got.Transition == Open {
+			m.Opened()
+		} else if got.Transition == Resolve {
+			t.Fatalf("at +%s: resolved on an expired ok result", d)
+		}
+	}
+	if !m.IsOpen() {
+		t.Fatal("never opened")
+	}
+	m.ObserveCheck("ping", "B", true, at(5*time.Minute+10*time.Second), at(5*time.Minute+10*time.Second))
+	if got := m.Evaluate(at(5*time.Minute + 10*time.Second)); got.Transition != Resolve {
+		t.Fatalf("fresh ok: got %+v, want resolve", got)
+	}
+}
+
+func TestInternetRuleSilenceExpiresNothing(t *testing.T) {
+	// The hub goes quiet after failing: the failing results stay live, so
+	// the cause is checks_failing, as before expiry existed.
+	m := NewHubMonitor(threshold)
+	m.ObserveCheck("ping", "A", true, at(0), at(0))
+	m.ObserveCheck("ping", "A", false, at(10*time.Second), at(10*time.Second))
+	got := m.Evaluate(at(time.Hour))
+	if got.Transition != Open || got.Cause != CauseChecksFailing || !got.Since.Equal(at(10*time.Second)) {
+		t.Fatalf("got %+v, want checks_failing since +10s", got)
+	}
+}
+
+func TestInternetRuleStreakRestartsAfterExpiry(t *testing.T) {
+	// A fails, stops reporting while the hub keeps talking, then fails
+	// again: its streak starts at the new failure, not the old one.
+	m := NewHubMonitor(threshold)
+	m.ObserveCheck("ping", "A", false, at(0), at(0))
+	m.ObserveSeen(at(5 * time.Minute))
+	m.ObserveCheck("ping", "A", false, at(6*time.Minute), at(6*time.Minute))
+	if got := m.Evaluate(at(6*time.Minute + time.Second)); got.Transition != NoChange {
+		t.Fatalf("got %+v, want no change", got)
+	}
+	got := m.Evaluate(at(8*time.Minute + time.Second))
+	if got.Transition != Open || !got.Since.Equal(at(6*time.Minute)) {
+		t.Fatalf("got %+v, want open since +6m", got)
+	}
+}
+
+func TestInternetRuleReplayNeverOverwritesNewer(t *testing.T) {
+	// Replayed older results (by ts) arriving late neither replace the newer
+	// result nor refresh its expiry.
+	m := NewHubMonitor(threshold)
+	m.ObserveCheck("ping", "A", false, at(time.Minute), at(time.Minute))
+	m.ObserveCheck("ping", "B", true, at(time.Minute), at(time.Minute))
+	m.ObserveCheck("ping", "B", false, at(0), at(90*time.Second)) // replayed, older ts
+	if got := m.Evaluate(at(90 * time.Second)); got.Transition != NoChange {
+		t.Fatalf("got %+v, want no change: B's newer ok result must stand", got)
+	}
+	for d := 2 * time.Minute; d < 4*time.Minute; d += 30 * time.Second {
+		m.ObserveCheck("ping", "A", false, at(d), at(d))
+	}
+	m.ObserveCheck("ping", "B", true, at(30*time.Second), at(4*time.Minute)) // replayed ok, older ts
+	m.ObserveCheck("ping", "A", false, at(4*time.Minute), at(4*time.Minute))
+	got := m.Evaluate(at(4 * time.Minute))
+	if got.Transition != Open || got.Cause != CauseChecksFailing {
+		t.Fatalf("got %+v, want open: B's ok from +1m expired, replay must not refresh it", got)
 	}
 }

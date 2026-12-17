@@ -48,6 +48,7 @@ type Clock interface {
 // Config holds the rule settings.
 type Config struct {
 	// InternetDownAfter is the internet-down threshold (2 min by default).
+	// A check target's result also expires after it (see HubMonitor).
 	InternetDownAfter time.Duration
 	// EvalInterval is how often Tick runs, catching silent hubs and
 	// thresholds passing between messages.
