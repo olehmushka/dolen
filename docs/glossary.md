@@ -50,6 +50,8 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | CSR | A certificate signing request: the public key that a device sends at enrolment. | |
 | CRL | The certificate revocation list that `step-ca` writes and the broker loads. | |
 | admin web page | The small backend web page for Oleh, reachable only through an SSH tunnel (row O). | admin panel, dashboard |
+| release tag | A git tag `backend-vX.Y.Z` or `agent-vX.Y.Z` that Oleh pushes. It starts the release workflow. | version tag (for the git tag) |
+| image digest | The `sha256:` hash that names one exact container image or multi-arch index in a registry. | image hash, image ID |
 
 ## Security
 
@@ -67,6 +69,10 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | vulnerability report | A private report of a security problem through GitHub private vulnerability reporting (`SECURITY.md`). | bug report |
 | maintainer | The person who handles vulnerability reports for Dolen. `SECURITY.md` uses this word, not a name. | |
 | supported version | A release tag that gets security fixes. Only the latest tag of each component is supported. | |
+| attestation | A signed statement about an artifact, bound to its digest. Dolen attests provenance and an SBOM for each release image. | signature (alone) |
+| provenance | An attestation that names the repo, workflow, commit and release tag that built an artifact (SLSA v1). | build info |
+| SBOM | A software bill of materials: the list of packages in an artifact. Dolen uses SPDX JSON. | dependency list |
+| Sigstore | The free public signing service. It gives the release workflow a short-lived certificate and logs each signature in a public transparency log. | |
 | safe harbour | The promise in `SECURITY.md` that Dolen does not take legal action against good-faith research. | |
 
 ## Work process

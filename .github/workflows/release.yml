@@ -1,0 +1,303 @@
+name: release
+
+# Release images for the backend and the home agent (ADR 0010, #57).
+# - A tag `backend-vX.Y.Z` or `agent-vX.Y.Z` (Oleh only, checklist U2) builds
+#   linux/amd64 and linux/arm64, pushes to GHCR by digest, attests provenance
+#   and an SPDX SBOM with Sigstore, and creates the GitHub release.
+# - `workflow_dispatch` and pull requests that touch the release inputs are dry
+#   runs: they build both architectures and push nothing.
+# Verify a release: docs/playbooks/release.md.
+on:
+  push:
+    tags:
+      - 'backend-v*'
+      - 'agent-v*'
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component to build (dry run, nothing is pushed)
+        type: choice
+        options: [both, backend, agent]
+        default: both
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'backend/Dockerfile'
+      - 'agent/Dockerfile'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+  SYFT_VERSION: v1.58.0  # SBOM generator used by anchore/sbom-action
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      components: ${{ steps.meta.outputs.components }}
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+      namespace: ${{ steps.meta.outputs.namespace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: meta
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_COMPONENT: ${{ inputs.component }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            push)
+              re='^(backend|agent)-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$'
+              if [[ ! "$REF_NAME" =~ $re ]]; then
+                echo "::error::tag must be backend-vX.Y.Z or agent-vX.Y.Z"
+                exit 1
+              fi
+              components="[\"${BASH_REMATCH[1]}\"]"
+              version="${BASH_REMATCH[2]}"
+              # Release only commits that went through review on main.
+              if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+                echo "::error::tagged commit is not on main"
+                exit 1
+              fi
+              publish=true
+              ;;
+            workflow_dispatch)
+              case "$INPUT_COMPONENT" in
+                backend|agent) components="[\"$INPUT_COMPONENT\"]" ;;
+                *) components='["backend","agent"]' ;;
+              esac
+              version="0.0.0-dryrun"
+              publish=false
+              ;;
+            *)
+              components='["backend","agent"]'
+              version="0.0.0-dryrun"
+              publish=false
+              ;;
+          esac
+          {
+            echo "components=${components}"
+            echo "version=${version}"
+            echo "publish=${publish}"
+            # GHCR names must be lowercase.
+            echo "namespace=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}"
+          } >> "$GITHUB_OUTPUT"
+          echo "components=${components} version=${version} publish=${publish}"
+
+  build:
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write      # push by digest (release only)
+      id-token: write      # Sigstore certificate for attestations
+      attestations: write  # store attestations
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.meta.outputs.components) }}
+        arch: [amd64, arm64]
+        include:
+          # Native runners, free for public repos: no QEMU, no cross-compile.
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: ${{ needs.meta.outputs.namespace }}/dolen-${{ matrix.component }}
+      PUBLISH: ${{ needs.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # No build cache on purpose: a release builds from the tagged source only.
+      # BuildKit's own provenance and SBOM are off; Sigstore attestations replace them.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.component }}
+          file: ${{ matrix.component }}/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          sbom: false
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+            org.opencontainers.image.title=dolen-${{ matrix.component }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+      - if: env.PUBLISH == 'true'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          syft-version: ${{ env.SYFT_VERSION }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - if: env.PUBLISH == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Record digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          echo "${DIGEST}" > "${RUNNER_TEMP}/digests/${ARCH}"
+          echo "linux/${ARCH}: ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.component }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Release only: one multi-arch index per component, attested like its parts.
+  merge:
+    needs: [meta, build]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      # A tag release builds exactly one component.
+      COMPONENT: ${{ fromJSON(needs.meta.outputs.components)[0] }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    outputs:
+      image: ${{ steps.index.outputs.image }}
+      index: ${{ steps.index.outputs.digest }}
+      amd64: ${{ steps.index.outputs.amd64 }}
+      arm64: ${{ steps.index.outputs.arm64 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: index
+        env:
+          NAMESPACE: ${{ needs.meta.outputs.namespace }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image="${NAMESPACE}/dolen-${COMPONENT}"
+          amd64="$(cat "${RUNNER_TEMP}/digests/amd64")"
+          arm64="$(cat "${RUNNER_TEMP}/digests/arm64")"
+          for d in "$amd64" "$arm64"; do
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest"; exit 1; }
+          done
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=${SOURCE}" \
+            --annotation "index:org.opencontainers.image.version=${VERSION}" \
+            --tag "${image}:${VERSION}" \
+            "${image}@${amd64}" "${image}@${arm64}"
+          digest="$(docker buildx imagetools inspect "${image}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad index digest"; exit 1; }
+          {
+            echo "image=${image}"
+            echo "digest=${digest}"
+            echo "amd64=${amd64}"
+            echo "arm64=${arm64}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.index.outputs.image }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  release:
+    needs: [meta, merge]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # create the GitHub release
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          IMAGE: ${{ needs.merge.outputs.image }}
+          INDEX: ${{ needs.merge.outputs.index }}
+          AMD64: ${{ needs.merge.outputs.amd64 }}
+          ARM64: ${{ needs.merge.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          notes="${RUNNER_TEMP}/notes.md"
+          cat > "$notes" <<EOF
+          Images built from ${GITHUB_SHA} by [this run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}).
+
+          | Image | Digest |
+          | --- | --- |
+          | \`${IMAGE}:${VERSION}\` (multi-arch index) | \`${INDEX}\` |
+          | linux/amd64 | \`${AMD64}\` |
+          | linux/arm64 | \`${ARM64}\` |
+
+          Pin by digest:
+
+          \`\`\`
+          ${IMAGE}@${INDEX}
+          \`\`\`
+
+          Verify the provenance (docs/playbooks/release.md):
+
+          \`\`\`
+          gh attestation verify oci://${IMAGE}@${INDEX} \\
+            --repo ${GITHUB_REPOSITORY} \\
+            --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml \\
+            --source-ref refs/tags/${TAG} \\
+            --deny-self-hosted-runners
+          \`\`\`
+          EOF
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" "${prerelease[@]}"

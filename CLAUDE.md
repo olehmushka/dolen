@@ -56,6 +56,7 @@ Filled in as the stack lands (issues for CI, compose, platform, agent skeleton).
 - Tests: `make test` (compose config, `api/validate.py`, simulator tests, Go and Rust tests when present).
 - E2E: `make e2e` (Docker needed): `backend/test/` integration tests, MQTT → Postgres → alert, on throwaway containers.
 - Fresh machine: `docs/playbooks/bootstrap.md`. Milestone-close security walk: `docs/security/checklist.md`.
+- Release: tag `backend-vX.Y.Z` / `agent-vX.Y.Z` (Oleh only) runs `.github/workflows/release.yml`: multi-arch GHCR images, Sigstore attestations. Dry run: `gh workflow run release.yml`. Verify: `docs/playbooks/release.md`.
 - CI: `.github/workflows/ci.yml`; `ci-ok` is the required check. Go/Rust jobs skip until `backend/go.mod` / `agent/Cargo.toml` exist.
 - Secret scan locally: `go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact .`
 - Lint workflows: `go run github.com/rhysd/actionlint/cmd/actionlint@latest`
