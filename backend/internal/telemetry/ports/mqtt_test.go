@@ -88,6 +88,19 @@ func TestHandleDropsInvalidOnceAndHidesPayload(t *testing.T) {
 	}
 }
 
+func TestHandleDropsUnknownHubOnceAndHidesPayload(t *testing.T) {
+	f := &fakeIngester{errs: []error{fmt.Errorf("find home of hub hub-x: %w", app.ErrUnknownHub)}}
+	s, logs := newTestSubscriber(f)
+	s.Handle("dolen/v0/hub-x/heartbeat", []byte(`{"secret-payload":1}`))
+	if f.calls != 1 {
+		t.Fatalf("calls = %d, want 1 (no retry for an unknown hub)", f.calls)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "unknown hub") || strings.Contains(out, "secret-payload") {
+		t.Fatalf("log = %s", out)
+	}
+}
+
 func TestHandleRetriesStorageErrors(t *testing.T) {
 	f := &fakeIngester{errs: []error{errors.New("db down"), errors.New("db down")}}
 	s, logs := newTestSubscriber(f)

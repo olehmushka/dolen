@@ -213,6 +213,12 @@ func (s *Subscriber) Handle(topic string, payload []byte) {
 		case err == nil:
 			s.log.Debug("telemetry message ingested", "topic", safeTopic(topic), "outcome", out.String())
 			return
+		case errors.Is(err, app.ErrUnknownHub):
+			// No hub with a home: ADR 0006 drops the message. The payload is
+			// never logged; the topic names the hub.
+			s.log.Warn("telemetry message dropped",
+				"topic", safeTopic(topic), "bytes", len(payload), "reason", "unknown hub")
+			return
 		case errors.Is(err, domain.ErrInvalidMessage):
 			// The reason never echoes input; the payload is never logged.
 			s.log.Warn("telemetry message dropped",

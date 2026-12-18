@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,9 +23,9 @@ func NewPostgresHubRepository(pool *pgxpool.Pool) *PostgresHubRepository {
 	return &PostgresHubRepository{pool: pool}
 }
 
-// UpdateHub implements app.HubRepository. The hub row is inserted if missing
-// and then locked, so concurrent updates of one hub run one after another.
-func (r *PostgresHubRepository) UpdateHub(ctx context.Context, id domain.HubID, at time.Time, fn func(*domain.Hub) error) (err error) {
+// UpdateHub implements app.HubRepository. The hub row is locked, so
+// concurrent updates of one hub run one after another.
+func (r *PostgresHubRepository) UpdateHub(ctx context.Context, id domain.HubID, fn func(*domain.Hub) error) (err error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -38,10 +37,10 @@ func (r *PostgresHubRepository) UpdateHub(ctx context.Context, id domain.HubID, 
 	}()
 	q := db.New(tx)
 
-	if err := q.InsertHubIfMissing(ctx, db.InsertHubIfMissingParams{ID: string(id), SeenAt: at.UTC()}); err != nil {
-		return fmt.Errorf("insert hub: %w", err)
-	}
 	row, err := q.LockHub(ctx, string(id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrHubNotFound
+	}
 	if err != nil {
 		return fmt.Errorf("lock hub: %w", err)
 	}
@@ -57,7 +56,7 @@ func (r *PostgresHubRepository) UpdateHub(ctx context.Context, id domain.HubID, 
 	}
 	for _, n := range h.Nodes() {
 		if err := q.UpsertNode(ctx, db.UpsertNodeParams{
-			HubID: string(id), ID: string(n.ID), FirstSeenAt: n.FirstSeen, LastSeenAt: n.LastSeen,
+			HubID: string(id), ID: string(n.ID), HomeID: h.HomeID(), FirstSeenAt: n.FirstSeen, LastSeenAt: n.LastSeen,
 		}); err != nil {
 			return fmt.Errorf("upsert node: %w", err)
 		}
@@ -98,7 +97,7 @@ func (r *PostgresHubRepository) ListHubs(ctx context.Context) ([]*domain.Hub, er
 	}
 	hubs := make([]*domain.Hub, 0, len(rows))
 	for _, row := range rows {
-		hubs = append(hubs, domain.RestoreHub(domain.HubID(row.ID), row.FirstSeenAt, row.LastSeenAt, byHub[row.ID]))
+		hubs = append(hubs, domain.RestoreHub(domain.HubID(row.ID), row.HomeID, row.FirstSeenAt, row.LastSeenAt, byHub[row.ID]))
 	}
 	return hubs, nil
 }
@@ -112,7 +111,7 @@ func loadHub(ctx context.Context, q *db.Queries, row db.Hub) (*domain.Hub, error
 	for _, n := range nodeRows {
 		nodes = append(nodes, toNode(n))
 	}
-	return domain.RestoreHub(domain.HubID(row.ID), row.FirstSeenAt, row.LastSeenAt, nodes), nil
+	return domain.RestoreHub(domain.HubID(row.ID), row.HomeID, row.FirstSeenAt, row.LastSeenAt, nodes), nil
 }
 
 func toNode(n db.Node) domain.Node {

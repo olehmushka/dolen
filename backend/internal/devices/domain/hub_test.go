@@ -9,6 +9,8 @@ import (
 
 var t0 = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
+const testHome = "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+
 func TestParseID(t *testing.T) {
 	tests := []struct {
 		in string
@@ -42,7 +44,7 @@ func TestParseID(t *testing.T) {
 }
 
 func TestHubSeenOnlyMovesForward(t *testing.T) {
-	h := NewHub("hub-1", t0)
+	h := NewHub("hub-1", testHome, t0)
 	h.Seen(t0.Add(time.Minute))
 	h.Seen(t0.Add(30 * time.Second)) // late replay
 	if got, want := h.LastSeen(), t0.Add(time.Minute); !got.Equal(want) {
@@ -55,14 +57,14 @@ func TestHubSeenOnlyMovesForward(t *testing.T) {
 
 func TestHubStoresUTC(t *testing.T) {
 	kyiv := time.FixedZone("EET", 2*3600)
-	h := NewHub("hub-1", t0.In(kyiv))
+	h := NewHub("hub-1", testHome, t0.In(kyiv))
 	if h.LastSeen().Location() != time.UTC {
 		t.Fatalf("location = %v, want UTC", h.LastSeen().Location())
 	}
 }
 
 func TestNodeSeen(t *testing.T) {
-	h := NewHub("hub-1", t0)
+	h := NewHub("hub-1", testHome, t0)
 	h.NodeSeen("node-b", t0.Add(time.Minute))
 	h.NodeSeen("node-a", t0.Add(2*time.Minute))
 	h.NodeSeen("node-b", t0.Add(3*time.Minute))
@@ -82,7 +84,7 @@ func TestNodeSeen(t *testing.T) {
 }
 
 func TestNodesReturnsCopy(t *testing.T) {
-	h := NewHub("hub-1", t0)
+	h := NewHub("hub-1", testHome, t0)
 	h.NodeSeen("node-a", t0)
 	h.Nodes()[0].ID = "changed"
 	if h.Nodes()[0].ID != "node-a" {

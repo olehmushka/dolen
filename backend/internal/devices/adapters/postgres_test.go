@@ -21,7 +21,7 @@ var t0 = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
 // newTestRepo starts a throwaway Postgres, applies the real migrations and
 // returns a repository on it. It skips when Docker is not available.
-func newTestRepo(t *testing.T) *PostgresHubRepository {
+func newTestRepo(t *testing.T) (*PostgresHubRepository, *pgxpool.Pool) {
 	t.Helper()
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	ctx := context.Background()
@@ -48,7 +48,21 @@ func newTestRepo(t *testing.T) *PostgresHubRepository {
 	if err := platform.Migrate(ctx, pool, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
-	return NewPostgresHubRepository(pool)
+	return NewPostgresHubRepository(pool), pool
+}
+
+// addHub stores hub id first seen at t0 in the migration's default home, as
+// pairing will (row F). It returns the home id.
+func addHub(t *testing.T, pool *pgxpool.Pool, id string) string {
+	t.Helper()
+	var home string
+	err := pool.QueryRow(context.Background(),
+		`INSERT INTO hubs (id, home_id, first_seen_at, last_seen_at)
+		 VALUES ($1, (SELECT id FROM homes ORDER BY id LIMIT 1), $2, $2) RETURNING home_id`, id, t0).Scan(&home)
+	if err != nil {
+		t.Fatalf("add hub %s: %v", id, err)
+	}
+	return home
 }
 
 func seen(at time.Time) func(*domain.Hub) error {
@@ -56,18 +70,28 @@ func seen(at time.Time) func(*domain.Hub) error {
 }
 
 func TestPostgresHubRepository(t *testing.T) {
-	repo := newTestRepo(t)
+	repo, pool := newTestRepo(t)
 	ctx := context.Background()
+	for _, id := range []string{"hub-a", "hub-b", "hub-race", "hub-rollback"} {
+		addHub(t, pool, id)
+	}
 
 	t.Run("unknown hub", func(t *testing.T) {
 		if _, err := repo.GetHub(ctx, "nope"); !errors.Is(err, domain.ErrHubNotFound) {
 			t.Fatalf("err = %v, want ErrHubNotFound", err)
 		}
+		// No auto-register since #51.
+		if err := repo.UpdateHub(ctx, "nope", seen(t0)); !errors.Is(err, domain.ErrHubNotFound) {
+			t.Fatalf("update: err = %v, want ErrHubNotFound", err)
+		}
+		if _, err := repo.GetHub(ctx, "nope"); !errors.Is(err, domain.ErrHubNotFound) {
+			t.Fatalf("update registered the hub: err = %v", err)
+		}
 	})
 
-	t.Run("auto-register and monotonic last-seen", func(t *testing.T) {
+	t.Run("monotonic last-seen and home", func(t *testing.T) {
 		for _, at := range []time.Time{t0, t0.Add(2 * time.Minute), t0.Add(time.Minute)} {
-			if err := repo.UpdateHub(ctx, "hub-a", at, seen(at)); err != nil {
+			if err := repo.UpdateHub(ctx, "hub-a", seen(at)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -78,6 +102,9 @@ func TestPostgresHubRepository(t *testing.T) {
 		if !h.FirstSeen().Equal(t0) || !h.LastSeen().Equal(t0.Add(2*time.Minute)) {
 			t.Fatalf("hub = first %v last %v", h.FirstSeen(), h.LastSeen())
 		}
+		if h.HomeID() == "" {
+			t.Fatal("hub has no home")
+		}
 	})
 
 	t.Run("nodes stored and updated", func(t *testing.T) {
@@ -85,7 +112,7 @@ func TestPostgresHubRepository(t *testing.T) {
 			node domain.NodeID
 			at   time.Time
 		}{{"node-2", t0}, {"node-1", t0.Add(time.Minute)}, {"node-2", t0.Add(3 * time.Minute)}} {
-			if err := repo.UpdateHub(ctx, "hub-b", step.at, func(h *domain.Hub) error {
+			if err := repo.UpdateHub(ctx, "hub-b", func(h *domain.Hub) error {
 				h.NodeSeen(step.node, step.at)
 				return nil
 			}); err != nil {
@@ -106,27 +133,39 @@ func TestPostgresHubRepository(t *testing.T) {
 		if !h.LastSeen().Equal(t0.Add(3 * time.Minute)) {
 			t.Fatalf("hub last seen = %v", h.LastSeen())
 		}
+		var wrongHome int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM nodes n JOIN hubs h ON h.id = n.hub_id
+			WHERE n.hub_id = 'hub-b' AND n.home_id <> h.home_id`).Scan(&wrongHome); err != nil || wrongHome != 0 {
+			t.Fatalf("nodes outside their hub's home: %d (%v)", wrongHome, err)
+		}
 	})
 
 	t.Run("failing fn rolls back", func(t *testing.T) {
 		boom := errors.New("boom")
-		err := repo.UpdateHub(ctx, "hub-rollback", t0, func(*domain.Hub) error { return boom })
+		err := repo.UpdateHub(ctx, "hub-rollback", func(h *domain.Hub) error {
+			h.NodeSeen("node-1", t0.Add(time.Hour))
+			return boom
+		})
 		if !errors.Is(err, boom) {
 			t.Fatalf("err = %v, want boom", err)
 		}
-		if _, err := repo.GetHub(ctx, "hub-rollback"); !errors.Is(err, domain.ErrHubNotFound) {
-			t.Fatalf("hub registered despite rollback: err = %v", err)
+		h, err := repo.GetHub(ctx, "hub-rollback")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !h.LastSeen().Equal(t0) || len(h.Nodes()) != 0 {
+			t.Fatalf("change kept despite rollback: last %v, nodes %+v", h.LastSeen(), h.Nodes())
 		}
 	})
 
-	t.Run("concurrent first heartbeats", func(t *testing.T) {
+	t.Run("concurrent heartbeats", func(t *testing.T) {
 		const n = 20
 		var wg sync.WaitGroup
 		errs := make(chan error, n)
 		for i := range n {
 			wg.Go(func() {
 				at := t0.Add(time.Duration(i) * time.Second)
-				errs <- repo.UpdateHub(ctx, "hub-race", at, seen(at))
+				errs <- repo.UpdateHub(ctx, "hub-race", seen(at))
 			})
 		}
 		wg.Wait()
@@ -154,7 +193,7 @@ func TestPostgresHubRepository(t *testing.T) {
 		for _, h := range hubs {
 			ids = append(ids, h.ID())
 		}
-		want := []domain.HubID{"hub-a", "hub-b", "hub-race"}
+		want := []domain.HubID{"hub-a", "hub-b", "hub-race", "hub-rollback"}
 		if len(ids) != len(want) {
 			t.Fatalf("ids = %v, want %v", ids, want)
 		}
@@ -169,7 +208,9 @@ func TestPostgresHubRepository(t *testing.T) {
 	})
 
 	t.Run("schema rejects bad ids", func(t *testing.T) {
-		if err := repo.UpdateHub(ctx, "Bad_Hub", t0, seen(t0)); err == nil {
+		_, err := pool.Exec(ctx, `INSERT INTO hubs (id, home_id, first_seen_at, last_seen_at)
+			VALUES ('Bad_Hub', (SELECT id FROM homes LIMIT 1), now(), now())`)
+		if err == nil {
 			t.Fatal("database accepted an id outside the contract pattern")
 		}
 	})

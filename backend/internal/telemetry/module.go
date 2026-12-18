@@ -24,7 +24,10 @@ const EventHandlersGroup = "telemetry_event_handlers"
 var Module = fx.Module("telemetry",
 	fx.Provide(
 		fx.Annotate(adapters.NewPostgresRepository, fx.As(new(app.Repository))),
-		fx.Annotate(func(s *devicesapp.Service) *devicesapp.Service { return s }, fx.As(new(app.DeviceRecorder))),
+		fx.Annotate(
+			func(s *devicesapp.Service) *adapters.Devices { return adapters.NewDevices(s) },
+			fx.As(new(app.DeviceRecorder)),
+		),
 		fx.Annotate(app.NewService, fx.ParamTags(``, ``, `group:"`+EventHandlersGroup+`"`)),
 		ports.LoadMQTTConfig,
 	),

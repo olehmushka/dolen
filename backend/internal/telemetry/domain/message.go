@@ -26,8 +26,11 @@ var (
 
 // Envelope holds the fields every message carries, plus the time the backend
 // received it. TS is the producer's clock and may drift; ReceivedAt is ours.
+// HomeID is not in the payload: ingest sets it from the hub's home before it
+// stores the message (ADR 0006).
 type Envelope struct {
 	HubID      string
+	HomeID     string
 	MsgID      string
 	TS         time.Time
 	ReceivedAt time.Time
@@ -38,6 +41,8 @@ type Envelope struct {
 type Message interface {
 	Kind() Kind
 	Meta() Envelope
+	// AssignHome sets the home that owns the message.
+	AssignHome(homeID string)
 }
 
 // Heartbeat is published by the hub agent at a fixed interval.
@@ -89,6 +94,9 @@ func (*PowerReading) Kind() Kind { return KindPowerReading }
 func (*PowerOutage) Kind() Kind  { return KindPowerOutage }
 
 func (m *Envelope) Meta() Envelope { return *m }
+
+// AssignHome implements Message.
+func (m *Envelope) AssignHome(homeID string) { m.HomeID = homeID }
 
 // wire is the JSON shape of every v0 message. Pointers tell a missing field
 // from a zero value. Unknown fields are ignored, as the contract requires.

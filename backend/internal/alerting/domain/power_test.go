@@ -20,7 +20,7 @@ func TestPowerRule(t *testing.T) {
 }
 
 func TestAlertResolve(t *testing.T) {
-	a := NewPowerOutage("hub-1", "node-1", at(time.Minute))
+	a := NewPowerOutage("home-1", "hub-1", "node-1", at(time.Minute))
 	if a.State() != StateOpen {
 		t.Fatal("new alert not open")
 	}

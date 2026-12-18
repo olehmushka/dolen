@@ -34,10 +34,16 @@ type Repository interface {
 	List(ctx context.Context, state domain.State, limit int) ([]domain.Alert, error)
 }
 
-// HubsLastSeen returns the backend-clock last-seen time of every known hub.
-// The devices context provides it.
+// HubSeen is one hub's home and backend-clock last-seen time.
+type HubSeen struct {
+	HomeID string
+	At     time.Time
+}
+
+// HubsLastSeen returns HubSeen for every known hub, by hub id. The devices
+// context provides it.
 type HubsLastSeen interface {
-	LastSeenAll(ctx context.Context) (map[string]time.Time, error)
+	LastSeenAll(ctx context.Context) (map[string]HubSeen, error)
 }
 
 // Clock returns the backend's current time; tests pass a fake.
@@ -67,7 +73,8 @@ type Service struct {
 	clock Clock
 	log   *slog.Logger
 
-	mu    sync.Mutex // guards the maps and serialises every transition
+	mu    sync.Mutex        // guards the maps and serialises every transition
+	homes map[string]string // hub id to home id
 	hubMs map[string]*domain.HubMonitor
 	power map[nodeKey]*domain.PowerMonitor
 }
@@ -76,6 +83,7 @@ type Service struct {
 func NewService(cfg Config, repo Repository, hubs HubsLastSeen, clock Clock, log *slog.Logger) *Service {
 	return &Service{
 		cfg: cfg, repo: repo, hubs: hubs, clock: clock, log: log,
+		homes: map[string]string{},
 		hubMs: map[string]*domain.HubMonitor{},
 		power: map[nodeKey]*domain.PowerMonitor{},
 	}
@@ -92,6 +100,7 @@ func (s *Service) Restore(ctx context.Context) error {
 	defer s.mu.Unlock()
 	for _, a := range open {
 		if a.Kind == domain.KindInternetDown {
+			s.homes[a.HubID] = a.HomeID
 			s.hub(a.HubID).Restore()
 		}
 	}
@@ -115,6 +124,7 @@ func (s *Service) HandleTelemetryEvent(ctx context.Context, e telemetry.Event) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.homes[meta.HubID] = meta.HomeID
 	m := s.hub(meta.HubID)
 	m.ObserveSeen(meta.ReceivedAt)
 	var powerErr error
@@ -139,8 +149,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	now := s.clock.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id, at := range seen {
-		s.hub(id).ObserveSeen(at)
+	for id, hs := range seen {
+		s.homes[id] = hs.HomeID
+		s.hub(id).ObserveSeen(hs.At)
 	}
 	errs := []error{seenErr}
 	for _, id := range slices.Sorted(maps.Keys(s.hubMs)) {
@@ -181,7 +192,11 @@ func (s *Service) evaluate(ctx context.Context, hubID string, m *domain.HubMonit
 	d := m.Evaluate(now)
 	switch d.Transition {
 	case domain.Open:
-		a := domain.NewInternetDown(hubID, d.Cause, d.Since)
+		home := s.homes[hubID]
+		if home == "" {
+			return fmt.Errorf("open internet_down alert for hub %s: hub has no home", hubID)
+		}
+		a := domain.NewInternetDown(home, hubID, d.Cause, d.Since)
 		if err := s.open(ctx, a); err != nil {
 			return err
 		}
@@ -205,7 +220,7 @@ func (s *Service) observeOutage(ctx context.Context, o *telemetry.PowerOutage) e
 	d := pm.ObserveOutage(o.State == telemetry.OutageStarted, o.StartedAt, o.TS)
 	switch d.Transition {
 	case domain.Open:
-		return s.open(ctx, domain.NewPowerOutage(o.HubID, o.NodeID, d.Since))
+		return s.open(ctx, domain.NewPowerOutage(o.HomeID, o.HubID, o.NodeID, d.Since))
 	case domain.Resolve:
 		at := o.ReceivedAt
 		if o.EndedAt != nil {

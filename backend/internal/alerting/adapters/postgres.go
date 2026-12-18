@@ -28,7 +28,7 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 // Open implements app.Repository.
 func (r *PostgresRepository) Open(ctx context.Context, a domain.Alert) (bool, error) {
 	n, err := r.q.OpenAlert(ctx, db.OpenAlertParams{
-		Kind: string(a.Kind), HubID: a.HubID, NodeID: a.NodeID, Cause: string(a.Cause), OpenedAt: a.OpenedAt,
+		HomeID: a.HomeID, Kind: string(a.Kind), HubID: a.HubID, NodeID: a.NodeID, Cause: string(a.Cause), OpenedAt: a.OpenedAt,
 	})
 	if err != nil {
 		return false, fmt.Errorf("insert alert: %w", err)
@@ -69,7 +69,7 @@ func (r *PostgresRepository) List(ctx context.Context, state domain.State, limit
 	out := make([]domain.Alert, 0, len(rows))
 	for _, row := range rows {
 		a := domain.Alert{
-			ID: row.ID, Kind: domain.Kind(row.Kind), HubID: row.HubID, NodeID: row.NodeID,
+			ID: row.ID, HomeID: row.HomeID, Kind: domain.Kind(row.Kind), HubID: row.HubID, NodeID: row.NodeID,
 			Cause: domain.Cause(row.Cause), OpenedAt: row.OpenedAt.UTC(),
 		}
 		if row.ResolvedAt != nil {

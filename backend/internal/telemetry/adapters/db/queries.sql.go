@@ -11,14 +11,15 @@ import (
 )
 
 const insertHeartbeat = `-- name: InsertHeartbeat :execrows
-INSERT INTO heartbeats (msg_id, hub_id, ts, received_at, agent_version, uptime_s, buffered)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO heartbeats (msg_id, hub_id, home_id, ts, received_at, agent_version, uptime_s, buffered)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertHeartbeatParams struct {
 	MsgID        string
 	HubID        string
+	HomeID       string
 	Ts           time.Time
 	ReceivedAt   time.Time
 	AgentVersion string
@@ -30,6 +31,7 @@ func (q *Queries) InsertHeartbeat(ctx context.Context, arg InsertHeartbeatParams
 	result, err := q.db.Exec(ctx, insertHeartbeat,
 		arg.MsgID,
 		arg.HubID,
+		arg.HomeID,
 		arg.Ts,
 		arg.ReceivedAt,
 		arg.AgentVersion,
@@ -43,14 +45,15 @@ func (q *Queries) InsertHeartbeat(ctx context.Context, arg InsertHeartbeatParams
 }
 
 const insertNetworkCheck = `-- name: InsertNetworkCheck :execrows
-INSERT INTO network_checks (msg_id, hub_id, ts, received_at, check_kind, target, ok, latency_ms, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO network_checks (msg_id, hub_id, home_id, ts, received_at, check_kind, target, ok, latency_ms, error)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertNetworkCheckParams struct {
 	MsgID      string
 	HubID      string
+	HomeID     string
 	Ts         time.Time
 	ReceivedAt time.Time
 	CheckKind  string
@@ -64,6 +67,7 @@ func (q *Queries) InsertNetworkCheck(ctx context.Context, arg InsertNetworkCheck
 	result, err := q.db.Exec(ctx, insertNetworkCheck,
 		arg.MsgID,
 		arg.HubID,
+		arg.HomeID,
 		arg.Ts,
 		arg.ReceivedAt,
 		arg.CheckKind,
@@ -79,14 +83,15 @@ func (q *Queries) InsertNetworkCheck(ctx context.Context, arg InsertNetworkCheck
 }
 
 const insertPowerOutage = `-- name: InsertPowerOutage :execrows
-INSERT INTO power_outages (msg_id, hub_id, node_id, ts, received_at, state, started_at, ended_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO power_outages (msg_id, hub_id, home_id, node_id, ts, received_at, state, started_at, ended_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertPowerOutageParams struct {
 	MsgID      string
 	HubID      string
+	HomeID     string
 	NodeID     string
 	Ts         time.Time
 	ReceivedAt time.Time
@@ -99,6 +104,7 @@ func (q *Queries) InsertPowerOutage(ctx context.Context, arg InsertPowerOutagePa
 	result, err := q.db.Exec(ctx, insertPowerOutage,
 		arg.MsgID,
 		arg.HubID,
+		arg.HomeID,
 		arg.NodeID,
 		arg.Ts,
 		arg.ReceivedAt,
@@ -113,14 +119,15 @@ func (q *Queries) InsertPowerOutage(ctx context.Context, arg InsertPowerOutagePa
 }
 
 const insertPowerReading = `-- name: InsertPowerReading :execrows
-INSERT INTO power_readings (msg_id, hub_id, node_id, ts, received_at, mains_present, power_w, current_a, voltage_v)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO power_readings (msg_id, hub_id, home_id, node_id, ts, received_at, mains_present, power_w, current_a, voltage_v)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (msg_id, ts) DO NOTHING
 `
 
 type InsertPowerReadingParams struct {
 	MsgID        string
 	HubID        string
+	HomeID       string
 	NodeID       string
 	Ts           time.Time
 	ReceivedAt   time.Time
@@ -134,6 +141,7 @@ func (q *Queries) InsertPowerReading(ctx context.Context, arg InsertPowerReading
 	result, err := q.db.Exec(ctx, insertPowerReading,
 		arg.MsgID,
 		arg.HubID,
+		arg.HomeID,
 		arg.NodeID,
 		arg.Ts,
 		arg.ReceivedAt,

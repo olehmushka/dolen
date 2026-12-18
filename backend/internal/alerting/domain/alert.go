@@ -46,7 +46,9 @@ const (
 // (Kind, HubID, NodeID) is open at a time.
 type Alert struct {
 	// ID is a UUIDv7 that storage assigns (ADR 0005); empty until stored.
-	ID     string
+	ID string
+	// HomeID is the home of the hub (ADR 0006).
+	HomeID string
 	Kind   Kind
 	HubID  string
 	NodeID string // empty for internet_down
@@ -57,14 +59,15 @@ type Alert struct {
 	ResolvedAt *time.Time
 }
 
-// NewInternetDown opens an internet_down alert for hub hubID.
-func NewInternetDown(hubID string, cause Cause, since time.Time) Alert {
-	return Alert{Kind: KindInternetDown, HubID: hubID, Cause: cause, OpenedAt: since.UTC()}
+// NewInternetDown opens an internet_down alert for hub hubID of home homeID.
+func NewInternetDown(homeID, hubID string, cause Cause, since time.Time) Alert {
+	return Alert{HomeID: homeID, Kind: KindInternetDown, HubID: hubID, Cause: cause, OpenedAt: since.UTC()}
 }
 
-// NewPowerOutage opens a power_outage alert for node nodeID behind hub hubID.
-func NewPowerOutage(hubID, nodeID string, startedAt time.Time) Alert {
-	return Alert{Kind: KindPowerOutage, HubID: hubID, NodeID: nodeID, OpenedAt: startedAt.UTC()}
+// NewPowerOutage opens a power_outage alert for node nodeID behind hub hubID
+// of home homeID.
+func NewPowerOutage(homeID, hubID, nodeID string, startedAt time.Time) Alert {
+	return Alert{HomeID: homeID, Kind: KindPowerOutage, HubID: hubID, NodeID: nodeID, OpenedAt: startedAt.UTC()}
 }
 
 // State reports whether the alert is open or resolved.

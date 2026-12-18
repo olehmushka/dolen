@@ -165,15 +165,32 @@ func waitFor(t *testing.T, what string, timeout time.Duration, cond func() bool)
 	}
 }
 
-// backend is a started fx app with the handles the tests inspect.
+// backend is a started fx app with the handles the tests inspect. HomeID
+// is the home of the test hub hubID.
 type backend struct {
-	Pool *pgxpool.Pool
-	Mux  *http.ServeMux
+	Pool   *pgxpool.Pool
+	Mux    *http.ServeMux
+	HomeID string
+}
+
+// seedHub stores hub id in a new home, as pairing will (row F): since #51 a
+// hub never registers itself. It returns the home id.
+func seedHub(t *testing.T, pool *pgxpool.Pool, id string) string {
+	t.Helper()
+	var home string
+	err := pool.QueryRow(context.Background(), `
+		WITH h AS (INSERT INTO homes DEFAULT VALUES RETURNING id)
+		INSERT INTO hubs (id, home_id, first_seen_at, last_seen_at)
+		SELECT $1, h.id, now(), now() FROM h RETURNING home_id`, id).Scan(&home)
+	if err != nil {
+		t.Fatalf("seed hub %s: %v", id, err)
+	}
+	return home
 }
 
 // startBackend boots platform plus the given context modules against the
-// containers, with the env every test needs and env on top. The app stops
-// at test cleanup.
+// containers, with the env every test needs and env on top, and seeds the
+// test hub hubID in its own home. The app stops at test cleanup.
 func startBackend(t *testing.T, dsn, broker string, env map[string]string, modules ...fx.Option) backend {
 	t.Helper()
 	base := map[string]string{
@@ -199,6 +216,7 @@ func startBackend(t *testing.T, dsn, broker string, env map[string]string, modul
 	app := fxtest.New(t, opts...)
 	app.RequireStart()
 	t.Cleanup(app.RequireStop)
+	b.HomeID = seedHub(t, b.Pool, hubID)
 	return b
 }
 

@@ -14,6 +14,8 @@ import (
 
 var t0 = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
+const testHome = "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+
 // memRepo is an in-memory HubRepository.
 type memRepo struct {
 	mu   sync.Mutex
@@ -21,9 +23,15 @@ type memRepo struct {
 	err  error
 }
 
-func newMemRepo() *memRepo { return &memRepo{hubs: map[domain.HubID]*domain.Hub{}} }
+func newMemRepo(hubs ...domain.HubID) *memRepo {
+	r := &memRepo{hubs: map[domain.HubID]*domain.Hub{}}
+	for _, id := range hubs {
+		r.hubs[id] = domain.NewHub(id, testHome, t0)
+	}
+	return r
+}
 
-func (r *memRepo) UpdateHub(_ context.Context, id domain.HubID, at time.Time, fn func(*domain.Hub) error) error {
+func (r *memRepo) UpdateHub(_ context.Context, id domain.HubID, fn func(*domain.Hub) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.err != nil {
@@ -31,10 +39,10 @@ func (r *memRepo) UpdateHub(_ context.Context, id domain.HubID, at time.Time, fn
 	}
 	h, ok := r.hubs[id]
 	if !ok {
-		h = domain.NewHub(id, at)
+		return domain.ErrHubNotFound
 	}
 	// Work on a copy so a failing fn leaves the stored hub untouched.
-	c := domain.RestoreHub(h.ID(), h.FirstSeen(), h.LastSeen(), h.Nodes())
+	c := domain.RestoreHub(h.ID(), h.HomeID(), h.FirstSeen(), h.LastSeen(), h.Nodes())
 	if err := fn(c); err != nil {
 		return err
 	}
@@ -69,13 +77,10 @@ func (r *memRepo) ListHubs(context.Context) ([]*domain.Hub, error) {
 	return out, nil
 }
 
-func TestRecordHeartbeatRegistersAndUpdates(t *testing.T) {
+func TestRecordHeartbeatUpdates(t *testing.T) {
 	ctx := context.Background()
-	svc := NewService(newMemRepo())
+	svc := NewService(newMemRepo("hub-1"))
 
-	if _, err := svc.LastSeen(ctx, "hub-1"); !errors.Is(err, domain.ErrHubNotFound) {
-		t.Fatalf("before first heartbeat: err = %v, want ErrHubNotFound", err)
-	}
 	for _, at := range []time.Time{t0, t0.Add(time.Minute), t0.Add(30 * time.Second)} {
 		if err := svc.RecordHeartbeat(ctx, "hub-1", at); err != nil {
 			t.Fatal(err)
@@ -95,18 +100,42 @@ func TestRecordHeartbeatRegistersAndUpdates(t *testing.T) {
 	if len(hubs) != 1 || !hubs[0].FirstSeen().Equal(t0) {
 		t.Fatalf("hubs = %+v, want one hub first seen at t0", hubs)
 	}
+	home, err := svc.HomeOf(ctx, "hub-1")
+	if err != nil || home != testHome {
+		t.Fatalf("HomeOf = %q, %v; want %q", home, err, testHome)
+	}
+}
+
+// TestUnknownHubNotRegistered: since #51 no message registers a hub.
+func TestUnknownHubNotRegistered(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemRepo()
+	svc := NewService(repo)
+	checks := map[string]error{
+		"heartbeat": svc.RecordHeartbeat(ctx, "hub-x", t0),
+		"node":      svc.RecordNodeSeen(ctx, "hub-x", "node-1", t0),
+		"last seen": func() error { _, err := svc.LastSeen(ctx, "hub-x"); return err }(),
+		"home of":   func() error { _, err := svc.HomeOf(ctx, "hub-x"); return err }(),
+	}
+	for name, err := range checks {
+		if !errors.Is(err, domain.ErrHubNotFound) {
+			t.Errorf("%s: err = %v, want ErrHubNotFound", name, err)
+		}
+	}
+	if len(repo.hubs) != 0 {
+		t.Fatalf("unknown hub stored: %d hubs", len(repo.hubs))
+	}
 }
 
 func TestRecordNodeSeenTouchesHub(t *testing.T) {
 	ctx := context.Background()
-	svc := NewService(newMemRepo())
+	svc := NewService(newMemRepo("hub-1", "hub-2"))
 	if err := svc.RecordHeartbeat(ctx, "hub-1", t0); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.RecordNodeSeen(ctx, "hub-1", "node-1", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	// A node message from an unknown hub registers both.
 	if err := svc.RecordNodeSeen(ctx, "hub-2", "node-1", t0); err != nil {
 		t.Fatal(err)
 	}

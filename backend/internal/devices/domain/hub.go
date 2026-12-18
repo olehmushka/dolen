@@ -50,28 +50,32 @@ type Node struct {
 	LastSeen  time.Time
 }
 
-// Hub is a home agent and the nodes it relays for.
+// Hub is a home agent and the nodes it relays for. It belongs to one home
+// (ADR 0006); its nodes belong to the same home.
 type Hub struct {
 	id        HubID
+	homeID    string
 	firstSeen time.Time
 	lastSeen  time.Time
 	nodes     []Node
 }
 
-// NewHub registers a hub first heard from at at.
-func NewHub(id HubID, at time.Time) *Hub {
+// NewHub makes a hub of home homeID, first heard from at at. A hub never
+// registers itself: pairing (row F) binds it to a home.
+func NewHub(id HubID, homeID string, at time.Time) *Hub {
 	at = at.UTC()
-	return &Hub{id: id, firstSeen: at, lastSeen: at}
+	return &Hub{id: id, homeID: homeID, firstSeen: at, lastSeen: at}
 }
 
 // RestoreHub rebuilds a stored hub. Only adapters call it.
-func RestoreHub(id HubID, firstSeen, lastSeen time.Time, nodes []Node) *Hub {
-	h := &Hub{id: id, firstSeen: firstSeen.UTC(), lastSeen: lastSeen.UTC(), nodes: slices.Clone(nodes)}
+func RestoreHub(id HubID, homeID string, firstSeen, lastSeen time.Time, nodes []Node) *Hub {
+	h := &Hub{id: id, homeID: homeID, firstSeen: firstSeen.UTC(), lastSeen: lastSeen.UTC(), nodes: slices.Clone(nodes)}
 	h.sortNodes()
 	return h
 }
 
 func (h *Hub) ID() HubID            { return h.id }
+func (h *Hub) HomeID() string       { return h.homeID }
 func (h *Hub) FirstSeen() time.Time { return h.firstSeen }
 func (h *Hub) LastSeen() time.Time  { return h.lastSeen }
 
