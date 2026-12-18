@@ -34,7 +34,7 @@ func get(t *testing.T, svc HubLister) *httptest.ResponseRecorder {
 
 func TestHubsHandler(t *testing.T) {
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
-	h := domain.NewHub("hub-1", t0)
+	h := domain.NewHub("hub-1", "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b", t0)
 	h.NodeSeen("node-1", t0.Add(time.Minute))
 	tests := []struct {
 		name     string
@@ -44,7 +44,7 @@ func TestHubsHandler(t *testing.T) {
 	}{
 		{"empty", stubLister{}, http.StatusOK, `{"hubs":[]}`},
 		{
-			"hub with node", stubLister{hubs: []*domain.Hub{h, domain.NewHub("hub-2", t0)}}, http.StatusOK,
+			"hub with node", stubLister{hubs: []*domain.Hub{h, domain.NewHub("hub-2", "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b", t0)}}, http.StatusOK,
 			`{"hubs":[` +
 				`{"id":"hub-1","first_seen":"2026-12-16T10:00:00Z","last_seen":"2026-12-16T10:01:00Z",` +
 				`"nodes":[{"id":"node-1","first_seen":"2026-12-16T10:01:00Z","last_seen":"2026-12-16T10:01:00Z"}]},` +

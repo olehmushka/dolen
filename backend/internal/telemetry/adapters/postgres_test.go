@@ -55,7 +55,8 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 
 // example parses a valid contract example, so the adapter stores exactly
 // what the domain accepts.
-func example(t *testing.T, folder, topic string, name string) domain.Message {
+// The message gets home, as ingest assigns it.
+func example(t *testing.T, home, folder, topic string, name string) domain.Message {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("../../../../api/v0/examples", folder, name))
 	if err != nil {
@@ -65,7 +66,18 @@ func example(t *testing.T, folder, topic string, name string) domain.Message {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.AssignHome(home)
 	return m
+}
+
+// defaultHome returns the home that the homes migration creates.
+func defaultHome(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), "SELECT id FROM homes ORDER BY id LIMIT 1").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func count(t *testing.T, pool *pgxpool.Pool, table, msgID string) int {
@@ -83,17 +95,18 @@ func TestPostgresRepositoryStoresEachMsgIDOnce(t *testing.T) {
 	pool := newTestPool(t)
 	repo := NewPostgresRepository(pool)
 	ctx := context.Background()
+	home := defaultHome(t, pool)
 
 	cases := []struct {
 		table string
 		msg   domain.Message
 	}{
-		{"heartbeats", example(t, "heartbeat", "dolen/v0/hub-7f3a9c/heartbeat", "valid-basic.json")},
-		{"network_checks", example(t, "network-check", "dolen/v0/hub-7f3a9c/network/check", "valid-dns-failed.json")},
-		{"network_checks", example(t, "network-check", "dolen/v0/hub-7f3a9c/network/check", "valid-ping-ok.json")},
-		{"power_readings", example(t, "power-reading", "dolen/v0/hub-7f3a9c/power/node-01/reading", "valid-mains-on.json")},
-		{"power_outages", example(t, "power-outage", "dolen/v0/hub-7f3a9c/power/node-01/outage", "valid-started.json")},
-		{"power_outages", example(t, "power-outage", "dolen/v0/hub-7f3a9c/power/node-01/outage", "valid-ended.json")},
+		{"heartbeats", example(t, home, "heartbeat", "dolen/v0/hub-7f3a9c/heartbeat", "valid-basic.json")},
+		{"network_checks", example(t, home, "network-check", "dolen/v0/hub-7f3a9c/network/check", "valid-dns-failed.json")},
+		{"network_checks", example(t, home, "network-check", "dolen/v0/hub-7f3a9c/network/check", "valid-ping-ok.json")},
+		{"power_readings", example(t, home, "power-reading", "dolen/v0/hub-7f3a9c/power/node-01/reading", "valid-mains-on.json")},
+		{"power_outages", example(t, home, "power-outage", "dolen/v0/hub-7f3a9c/power/node-01/outage", "valid-started.json")},
+		{"power_outages", example(t, home, "power-outage", "dolen/v0/hub-7f3a9c/power/node-01/outage", "valid-ended.json")},
 	}
 	for _, c := range cases {
 		id := c.msg.Meta().MsgID
@@ -110,14 +123,27 @@ func TestPostgresRepositoryStoresEachMsgIDOnce(t *testing.T) {
 			if n := count(t, pool, c.table, id); n != 1 {
 				t.Fatalf("rows = %d, want 1", n)
 			}
+			var got string
+			// table comes from the test's own constants, never from input.
+			if err := pool.QueryRow(ctx, "SELECT home_id FROM "+c.table+" WHERE msg_id = $1", id).Scan(&got); err != nil || got != home {
+				t.Fatalf("home_id = %q (%v), want %q", got, err, home)
+			}
 		})
 	}
+
+	t.Run("no home refused", func(t *testing.T) {
+		m := example(t, "", "heartbeat", "dolen/v0/hub-7f3a9c/heartbeat", "valid-basic.json")
+		if _, err := repo.Save(ctx, m); err == nil {
+			t.Fatal("stored a message with no home")
+		}
+	})
 }
 
 func TestPostgresRepositoryConcurrentDuplicates(t *testing.T) {
 	pool := newTestPool(t)
 	repo := NewPostgresRepository(pool)
-	m := example(t, "heartbeat", "dolen/v0/hub-7f3a9c/heartbeat", "valid-basic.json")
+	home := defaultHome(t, pool)
+	m := example(t, home, "heartbeat", "dolen/v0/hub-7f3a9c/heartbeat", "valid-basic.json")
 
 	var (
 		wg     sync.WaitGroup

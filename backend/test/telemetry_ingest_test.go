@@ -66,7 +66,8 @@ func TestTelemetryIngest(t *testing.T) {
 		{"reading stored", "SELECT count(*) FROM power_readings WHERE msg_id = $1 AND NOT mains_present", []any{reading}, 1},
 		{"outage stored", "SELECT count(*) FROM power_outages WHERE msg_id = $1 AND state = 'started'", []any{outage}, 1},
 		{"no row for mismatched hub", "SELECT count(*) FROM heartbeats WHERE hub_id <> $1", []any{hubID}, 0},
-		{"hub registered by devices", "SELECT count(*) FROM hubs WHERE id = $1", []any{hubID}, 1},
+		{"hub last-seen moved", "SELECT count(*) FROM hubs WHERE id = $1 AND last_seen_at > first_seen_at", []any{hubID}, 1},
+		{"messages in the hub's home", "SELECT count(*) FROM heartbeats WHERE hub_id = $1 AND home_id <> $2", []any{hubID, b.HomeID}, 0},
 		{"node registered by devices", "SELECT count(*) FROM nodes WHERE hub_id = $1 AND id = 'node-1'", []any{hubID}, 1},
 	}
 	for _, c := range checks {

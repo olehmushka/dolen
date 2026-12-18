@@ -11,34 +11,23 @@ import (
 )
 
 const getHub = `-- name: GetHub :one
-SELECT id, first_seen_at, last_seen_at FROM hubs WHERE id = $1
+SELECT id, first_seen_at, last_seen_at, home_id FROM hubs WHERE id = $1
 `
 
 func (q *Queries) GetHub(ctx context.Context, id string) (Hub, error) {
 	row := q.db.QueryRow(ctx, getHub, id)
 	var i Hub
-	err := row.Scan(&i.ID, &i.FirstSeenAt, &i.LastSeenAt)
+	err := row.Scan(
+		&i.ID,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.HomeID,
+	)
 	return i, err
 }
 
-const insertHubIfMissing = `-- name: InsertHubIfMissing :exec
-INSERT INTO hubs (id, first_seen_at, last_seen_at)
-VALUES ($1, $2, $2)
-ON CONFLICT (id) DO NOTHING
-`
-
-type InsertHubIfMissingParams struct {
-	ID     string
-	SeenAt time.Time
-}
-
-func (q *Queries) InsertHubIfMissing(ctx context.Context, arg InsertHubIfMissingParams) error {
-	_, err := q.db.Exec(ctx, insertHubIfMissing, arg.ID, arg.SeenAt)
-	return err
-}
-
 const listHubs = `-- name: ListHubs :many
-SELECT id, first_seen_at, last_seen_at FROM hubs ORDER BY id
+SELECT id, first_seen_at, last_seen_at, home_id FROM hubs ORDER BY id
 `
 
 func (q *Queries) ListHubs(ctx context.Context) ([]Hub, error) {
@@ -50,7 +39,12 @@ func (q *Queries) ListHubs(ctx context.Context) ([]Hub, error) {
 	items := []Hub{}
 	for rows.Next() {
 		var i Hub
-		if err := rows.Scan(&i.ID, &i.FirstSeenAt, &i.LastSeenAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.HomeID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -62,7 +56,7 @@ func (q *Queries) ListHubs(ctx context.Context) ([]Hub, error) {
 }
 
 const listNodes = `-- name: ListNodes :many
-SELECT hub_id, id, first_seen_at, last_seen_at FROM nodes ORDER BY hub_id, id
+SELECT hub_id, id, first_seen_at, last_seen_at, home_id FROM nodes ORDER BY hub_id, id
 `
 
 func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
@@ -79,6 +73,7 @@ func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
 			&i.ID,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.HomeID,
 		); err != nil {
 			return nil, err
 		}
@@ -91,7 +86,7 @@ func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
 }
 
 const listNodesByHub = `-- name: ListNodesByHub :many
-SELECT hub_id, id, first_seen_at, last_seen_at FROM nodes WHERE hub_id = $1 ORDER BY id
+SELECT hub_id, id, first_seen_at, last_seen_at, home_id FROM nodes WHERE hub_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListNodesByHub(ctx context.Context, hubID string) ([]Node, error) {
@@ -108,6 +103,7 @@ func (q *Queries) ListNodesByHub(ctx context.Context, hubID string) ([]Node, err
 			&i.ID,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.HomeID,
 		); err != nil {
 			return nil, err
 		}
@@ -120,13 +116,18 @@ func (q *Queries) ListNodesByHub(ctx context.Context, hubID string) ([]Node, err
 }
 
 const lockHub = `-- name: LockHub :one
-SELECT id, first_seen_at, last_seen_at FROM hubs WHERE id = $1 FOR UPDATE
+SELECT id, first_seen_at, last_seen_at, home_id FROM hubs WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockHub(ctx context.Context, id string) (Hub, error) {
 	row := q.db.QueryRow(ctx, lockHub, id)
 	var i Hub
-	err := row.Scan(&i.ID, &i.FirstSeenAt, &i.LastSeenAt)
+	err := row.Scan(
+		&i.ID,
+		&i.FirstSeenAt,
+		&i.LastSeenAt,
+		&i.HomeID,
+	)
 	return i, err
 }
 
@@ -145,22 +146,25 @@ func (q *Queries) UpdateHubLastSeen(ctx context.Context, arg UpdateHubLastSeenPa
 }
 
 const upsertNode = `-- name: UpsertNode :exec
-INSERT INTO nodes (hub_id, id, first_seen_at, last_seen_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO nodes (hub_id, id, home_id, first_seen_at, last_seen_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (hub_id, id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at
 `
 
 type UpsertNodeParams struct {
 	HubID       string
 	ID          string
+	HomeID      string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
 }
 
+// A node belongs to the home of its hub.
 func (q *Queries) UpsertNode(ctx context.Context, arg UpsertNodeParams) error {
 	_, err := q.db.Exec(ctx, upsertNode,
 		arg.HubID,
 		arg.ID,
+		arg.HomeID,
 		arg.FirstSeenAt,
 		arg.LastSeenAt,
 	)

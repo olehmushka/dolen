@@ -80,11 +80,11 @@ func (r *memRepo) List(_ context.Context, state domain.State, limit int) ([]doma
 }
 
 type fakeHubs struct {
-	seen map[string]time.Time
+	seen map[string]HubSeen
 	err  error
 }
 
-func (h *fakeHubs) LastSeenAll(context.Context) (map[string]time.Time, error) { return h.seen, h.err }
+func (h *fakeHubs) LastSeenAll(context.Context) (map[string]HubSeen, error) { return h.seen, h.err }
 
 type fixture struct {
 	svc   *Service
@@ -104,14 +104,17 @@ func newFixture(repo *memRepo) *fixture {
 	return f
 }
 
-const hub = "hub-7f3a9c"
+const (
+	hub  = "hub-7f3a9c"
+	home = "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+)
 
 // check delivers a network check received at the fake clock's time.
 func (f *fixture) check(t *testing.T, ok bool) {
 	t.Helper()
 	now := f.clock.Now()
 	e := telemetry.NetworkCheckRecorded{Check: &telemetry.NetworkCheck{
-		Envelope: telemetry.Envelope{HubID: hub, MsgID: "m", TS: now, ReceivedAt: now},
+		Envelope: telemetry.Envelope{HubID: hub, HomeID: home, MsgID: "m", TS: now, ReceivedAt: now},
 		Check:    "ping", Target: "1.1.1.1", OK: ok,
 	}}
 	if err := f.svc.HandleTelemetryEvent(context.Background(), e); err != nil {
@@ -123,7 +126,7 @@ func (f *fixture) outage(t *testing.T, state string, startedAt time.Time) {
 	t.Helper()
 	now := f.clock.Now()
 	o := &telemetry.PowerOutage{
-		Envelope: telemetry.Envelope{HubID: hub, MsgID: "m", TS: now, ReceivedAt: now},
+		Envelope: telemetry.Envelope{HubID: hub, HomeID: home, MsgID: "m", TS: now, ReceivedAt: now},
 		NodeID:   "node-01", State: state, StartedAt: startedAt,
 	}
 	if state == telemetry.OutageEnded {
@@ -162,11 +165,11 @@ func TestInternetDownOpensAndResolves(t *testing.T) {
 
 	// The tick catches the threshold passing between checks.
 	f.clock.set(2*time.Minute + 15*time.Second)
-	f.hubs.seen = map[string]time.Time{hub: f.clock.at(2 * time.Minute)}
+	f.hubs.seen = map[string]HubSeen{hub: {HomeID: home, At: f.clock.at(2 * time.Minute)}}
 	f.tick(t)
 	open := f.open(t)
 	if len(open) != 1 || open[0].Kind != domain.KindInternetDown || open[0].Cause != domain.CauseChecksFailing ||
-		!open[0].OpenedAt.Equal(t0) {
+		!open[0].OpenedAt.Equal(t0) || open[0].HomeID != home {
 		t.Fatalf("open = %+v", open)
 	}
 	if !strings.Contains(f.logs.String(), `msg="alert opened" kind=internet_down hub_id=hub-7f3a9c cause=checks_failing`) {
@@ -200,7 +203,7 @@ func TestFlappingWithinThresholdOpensNothing(t *testing.T) {
 	for i := range 20 {
 		f.clock.set(time.Duration(i) * 30 * time.Second)
 		f.check(t, i%3 != 0) // fails every third check, 90 s apart
-		f.hubs.seen = map[string]time.Time{hub: f.clock.Now()}
+		f.hubs.seen = map[string]HubSeen{hub: {HomeID: home, At: f.clock.Now()}}
 		f.tick(t)
 	}
 	if n := len(f.open(t)); n != 0 {
@@ -214,7 +217,7 @@ func TestFlappingWithinThresholdOpensNothing(t *testing.T) {
 func TestSilentHubFromRegistryOpens(t *testing.T) {
 	f := newFixture(nil)
 	// A hub known only to the devices registry, e.g. after a restart.
-	f.hubs.seen = map[string]time.Time{hub: t0}
+	f.hubs.seen = map[string]HubSeen{hub: {HomeID: home, At: t0}}
 	f.clock.set(2*time.Minute + time.Second)
 	f.tick(t)
 	open := f.open(t)
@@ -231,7 +234,7 @@ func TestSilentHubFromRegistryOpens(t *testing.T) {
 
 func TestRestoredAlertResolvesAfterRestart(t *testing.T) {
 	repo := &memRepo{}
-	if _, err := repo.Open(context.Background(), domain.NewInternetDown(hub, domain.CauseChecksFailing, t0)); err != nil {
+	if _, err := repo.Open(context.Background(), domain.NewInternetDown(home, hub, domain.CauseChecksFailing, t0)); err != nil {
 		t.Fatal(err)
 	}
 	f := newFixture(repo)
@@ -240,7 +243,7 @@ func TestRestoredAlertResolvesAfterRestart(t *testing.T) {
 	}
 	// Heard, but no fresh ok check: still open.
 	f.clock.set(time.Hour)
-	f.hubs.seen = map[string]time.Time{hub: f.clock.Now()}
+	f.hubs.seen = map[string]HubSeen{hub: {HomeID: home, At: f.clock.Now()}}
 	f.tick(t)
 	if n := len(f.open(t)); n != 1 {
 		t.Fatalf("open after restart tick = %d, want 1", n)
@@ -295,5 +298,18 @@ func TestTickEvaluatesKnownHubsWhenRegistryFails(t *testing.T) {
 	}
 	if n := len(f.open(t)); n != 1 {
 		t.Fatalf("open = %d, want 1", n)
+	}
+}
+
+// TestHubWithoutHomeOpensNothing: an alert needs the hub's home (ADR 0006).
+func TestHubWithoutHomeOpensNothing(t *testing.T) {
+	f := newFixture(nil)
+	f.hubs.seen = map[string]HubSeen{"hub-nohome": {At: t0}}
+	f.clock.set(10 * time.Minute)
+	if err := f.svc.Tick(context.Background()); err == nil || !strings.Contains(err.Error(), "no home") {
+		t.Fatalf("tick err = %v, want a no-home error", err)
+	}
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("open = %d, want 0", n)
 	}
 }

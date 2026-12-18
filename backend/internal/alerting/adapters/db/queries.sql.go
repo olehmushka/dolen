@@ -11,7 +11,7 @@ import (
 )
 
 const listOpenAlerts = `-- name: ListOpenAlerts :many
-SELECT id, kind, hub_id, node_id, cause, opened_at, resolved_at
+SELECT id, kind, hub_id, node_id, cause, opened_at, resolved_at, home_id
 FROM alerts
 WHERE resolved_at IS NULL
 ORDER BY opened_at, id
@@ -35,6 +35,7 @@ func (q *Queries) ListOpenAlerts(ctx context.Context, lim int32) ([]Alert, error
 			&i.Cause,
 			&i.OpenedAt,
 			&i.ResolvedAt,
+			&i.HomeID,
 		); err != nil {
 			return nil, err
 		}
@@ -47,7 +48,7 @@ func (q *Queries) ListOpenAlerts(ctx context.Context, lim int32) ([]Alert, error
 }
 
 const listResolvedAlerts = `-- name: ListResolvedAlerts :many
-SELECT id, kind, hub_id, node_id, cause, opened_at, resolved_at
+SELECT id, kind, hub_id, node_id, cause, opened_at, resolved_at, home_id
 FROM alerts
 WHERE resolved_at IS NOT NULL
 ORDER BY resolved_at DESC, id DESC
@@ -71,6 +72,7 @@ func (q *Queries) ListResolvedAlerts(ctx context.Context, lim int32) ([]Alert, e
 			&i.Cause,
 			&i.OpenedAt,
 			&i.ResolvedAt,
+			&i.HomeID,
 		); err != nil {
 			return nil, err
 		}
@@ -83,12 +85,13 @@ func (q *Queries) ListResolvedAlerts(ctx context.Context, lim int32) ([]Alert, e
 }
 
 const openAlert = `-- name: OpenAlert :execrows
-INSERT INTO alerts (kind, hub_id, node_id, cause, opened_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO alerts (home_id, kind, hub_id, node_id, cause, opened_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (kind, hub_id, node_id) WHERE resolved_at IS NULL DO NOTHING
 `
 
 type OpenAlertParams struct {
+	HomeID   string
 	Kind     string
 	HubID    string
 	NodeID   string
@@ -98,6 +101,7 @@ type OpenAlertParams struct {
 
 func (q *Queries) OpenAlert(ctx context.Context, arg OpenAlertParams) (int64, error) {
 	result, err := q.db.Exec(ctx, openAlert,
+		arg.HomeID,
 		arg.Kind,
 		arg.HubID,
 		arg.NodeID,

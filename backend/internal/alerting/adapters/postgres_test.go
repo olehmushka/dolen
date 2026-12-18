@@ -53,12 +53,24 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// defaultHome returns the home that the homes migration creates.
+func defaultHome(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), "SELECT id FROM homes ORDER BY id LIMIT 1").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestPostgresRepositoryLifecycle(t *testing.T) {
-	repo := NewPostgresRepository(newTestPool(t))
+	pool := newTestPool(t)
+	repo := NewPostgresRepository(pool)
+	home := defaultHome(t, pool)
 	ctx := context.Background()
 
-	inet := domain.NewInternetDown("hub-1", domain.CauseChecksFailing, t0)
-	power := domain.NewPowerOutage("hub-1", "node-01", t0.Add(time.Minute))
+	inet := domain.NewInternetDown(home, "hub-1", domain.CauseChecksFailing, t0)
+	power := domain.NewPowerOutage(home, "hub-1", "node-01", t0.Add(time.Minute))
 	for i, want := range []bool{true, false} {
 		for _, a := range []domain.Alert{inet, power} {
 			opened, err := repo.Open(ctx, a)
@@ -82,6 +94,9 @@ func TestPostgresRepositoryLifecycle(t *testing.T) {
 	for _, a := range open {
 		if !uuidV7.MatchString(a.ID) {
 			t.Fatalf("alert id %q is not a UUIDv7", a.ID)
+		}
+		if a.HomeID != home {
+			t.Fatalf("alert home = %q, want %q", a.HomeID, home)
 		}
 	}
 	if open[0].ID == open[1].ID {
@@ -116,8 +131,10 @@ func TestPostgresRepositoryLifecycle(t *testing.T) {
 }
 
 func TestPostgresRepositoryConcurrentOpen(t *testing.T) {
-	repo := NewPostgresRepository(newTestPool(t))
-	a := domain.NewInternetDown("hub-1", domain.CauseHubSilent, t0)
+	pool := newTestPool(t)
+	repo := NewPostgresRepository(pool)
+	home := defaultHome(t, pool)
+	a := domain.NewInternetDown(home, "hub-1", domain.CauseHubSilent, t0)
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
@@ -143,8 +160,10 @@ func TestPostgresRepositoryConcurrentOpen(t *testing.T) {
 }
 
 func TestPostgresRepositoryRejectsBadIDs(t *testing.T) {
-	repo := NewPostgresRepository(newTestPool(t))
-	if _, err := repo.Open(context.Background(), domain.NewInternetDown("Hub 1", domain.CauseHubSilent, t0)); err == nil {
+	pool := newTestPool(t)
+	repo := NewPostgresRepository(pool)
+	home := defaultHome(t, pool)
+	if _, err := repo.Open(context.Background(), domain.NewInternetDown(home, "Hub 1", domain.CauseHubSilent, t0)); err == nil {
 		t.Fatal("want check constraint error for an invalid hub id")
 	}
 }

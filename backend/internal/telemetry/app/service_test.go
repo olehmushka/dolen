@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,15 +14,19 @@ import (
 
 var recv = time.Date(2026, 12, 16, 10, 0, 5, 0, time.UTC)
 
+const homeA = "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+
 type fakeRepo struct {
-	seen map[string]bool
-	err  error
+	seen  map[string]bool
+	homes []string
+	err   error
 }
 
 func (r *fakeRepo) Save(_ context.Context, m domain.Message) (bool, error) {
 	if r.err != nil {
 		return false, r.err
 	}
+	r.homes = append(r.homes, m.Meta().HomeID)
 	id := m.Meta().MsgID
 	if r.seen[id] {
 		return false, nil
@@ -32,9 +37,21 @@ func (r *fakeRepo) Save(_ context.Context, m domain.Message) (bool, error) {
 
 type seenCall struct{ hub, node string }
 
+// fakeDevices knows hub-a in homeA; any other hub is unknown.
 type fakeDevices struct {
-	calls []seenCall
-	err   error
+	calls   []seenCall
+	err     error
+	homeErr error
+}
+
+func (d *fakeDevices) HomeOf(_ context.Context, hub string) (string, error) {
+	if d.homeErr != nil {
+		return "", d.homeErr
+	}
+	if hub != "hub-a" {
+		return "", ErrUnknownHub
+	}
+	return homeA, nil
 }
 
 func (d *fakeDevices) RecordHeartbeat(_ context.Context, hub string, at time.Time) error {
@@ -98,6 +115,40 @@ func TestIngestStoresOnceAndRaisesOneEvent(t *testing.T) {
 	// Duplicates still prove the hub is alive.
 	if len(dev.calls) != 2 || dev.calls[0] != (seenCall{hub: "hub-a"}) {
 		t.Fatalf("device calls = %+v", dev.calls)
+	}
+	if len(repo.homes) != 2 || repo.homes[0] != homeA {
+		t.Fatalf("saved homes = %v, want %s", repo.homes, homeA)
+	}
+	if got := h.events[0].Message().Meta().HomeID; got != homeA {
+		t.Fatalf("event home = %q, want %s", got, homeA)
+	}
+}
+
+func TestIngestUnknownHubTouchesNothing(t *testing.T) {
+	repo := &fakeRepo{seen: map[string]bool{}}
+	dev := &fakeDevices{}
+	h := &fakeHandler{}
+	svc := newSvc(repo, dev, h)
+	topic := strings.ReplaceAll(hbTopic, "hub-a", "hub-x")
+	msg := strings.ReplaceAll(hbMsg, "hub-a", "hub-x")
+	_, err := svc.Ingest(context.Background(), topic, []byte(msg), recv)
+	if !errors.Is(err, ErrUnknownHub) {
+		t.Fatalf("err = %v, want ErrUnknownHub", err)
+	}
+	if len(repo.homes) != 0 || len(dev.calls) != 0 || len(h.events) != 0 {
+		t.Fatal("message from an unknown hub reached repo, devices or handlers")
+	}
+}
+
+func TestIngestHomeLookupErrorIsRetryable(t *testing.T) {
+	repo := &fakeRepo{seen: map[string]bool{}}
+	svc := newSvc(repo, &fakeDevices{homeErr: errors.New("db down")})
+	_, err := svc.Ingest(context.Background(), hbTopic, []byte(hbMsg), recv)
+	if err == nil || errors.Is(err, ErrUnknownHub) || errors.Is(err, domain.ErrInvalidMessage) {
+		t.Fatalf("err = %v, want a retryable error", err)
+	}
+	if len(repo.homes) != 0 {
+		t.Fatal("stored without a home")
 	}
 }
 

@@ -11,33 +11,48 @@ import (
 )
 
 type Alert struct {
-	ID         pgtype.UUID
+	ID         string
 	Kind       string
 	HubID      string
 	NodeID     string
 	Cause      string
 	OpenedAt   time.Time
 	ResolvedAt pgtype.Timestamptz
+	HomeID     string
 }
 
 type Heartbeat struct {
-	MsgID        pgtype.UUID
+	MsgID        string
 	HubID        string
 	Ts           time.Time
 	ReceivedAt   time.Time
 	AgentVersion string
 	UptimeS      int64
 	Buffered     pgtype.Int8
+	HomeID       string
+}
+
+type Home struct {
+	ID        string
+	GroupID   pgtype.UUID
+	CreatedAt time.Time
+}
+
+type HomeGroup struct {
+	ID        string
+	ParentID  pgtype.UUID
+	CreatedAt time.Time
 }
 
 type Hub struct {
 	ID          string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+	HomeID      string
 }
 
 type NetworkCheck struct {
-	MsgID      pgtype.UUID
+	MsgID      string
 	HubID      string
 	Ts         time.Time
 	ReceivedAt time.Time
@@ -46,6 +61,7 @@ type NetworkCheck struct {
 	Ok         bool
 	LatencyMs  pgtype.Float8
 	Error      pgtype.Text
+	HomeID     string
 }
 
 type Node struct {
@@ -53,10 +69,11 @@ type Node struct {
 	ID          string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+	HomeID      string
 }
 
 type PowerOutage struct {
-	MsgID      pgtype.UUID
+	MsgID      string
 	HubID      string
 	NodeID     string
 	Ts         time.Time
@@ -64,10 +81,11 @@ type PowerOutage struct {
 	State      string
 	StartedAt  time.Time
 	EndedAt    pgtype.Timestamptz
+	HomeID     string
 }
 
 type PowerReading struct {
-	MsgID        pgtype.UUID
+	MsgID        string
 	HubID        string
 	NodeID       string
 	Ts           time.Time
@@ -76,4 +94,5 @@ type PowerReading struct {
 	PowerW       float64
 	CurrentA     pgtype.Float8
 	VoltageV     pgtype.Float8
+	HomeID       string
 }

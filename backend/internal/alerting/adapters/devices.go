@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/olehmushka/dolen/backend/internal/alerting/app"
 	devices "github.com/olehmushka/dolen/backend/internal/devices/domain"
 )
 
@@ -24,14 +25,14 @@ func NewDevicesLastSeen(hubs HubLister) *DevicesLastSeen {
 }
 
 // LastSeenAll implements app.HubsLastSeen.
-func (d *DevicesLastSeen) LastSeenAll(ctx context.Context) (map[string]time.Time, error) {
+func (d *DevicesLastSeen) LastSeenAll(ctx context.Context) (map[string]app.HubSeen, error) {
 	hubs, err := d.hubs.ListHubs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list hubs: %w", err)
 	}
-	out := make(map[string]time.Time, len(hubs))
+	out := make(map[string]app.HubSeen, len(hubs))
 	for _, h := range hubs {
-		out[string(h.ID())] = h.LastSeen()
+		out[string(h.ID())] = app.HubSeen{HomeID: h.HomeID(), At: h.LastSeen()}
 	}
 	return out, nil
 }

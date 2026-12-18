@@ -25,6 +25,9 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 // Save implements app.Repository. Each insert is one statement with
 // ON CONFLICT (msg_id) DO NOTHING, so concurrent duplicates are safe too.
 func (r *PostgresRepository) Save(ctx context.Context, m domain.Message) (bool, error) {
+	if m.Meta().HomeID == "" {
+		return false, fmt.Errorf("save %s: no home assigned", m.Kind())
+	}
 	var (
 		n   int64
 		err error
@@ -32,7 +35,7 @@ func (r *PostgresRepository) Save(ctx context.Context, m domain.Message) (bool, 
 	switch m := m.(type) {
 	case *domain.Heartbeat:
 		n, err = r.q.InsertHeartbeat(ctx, db.InsertHeartbeatParams{
-			MsgID: m.MsgID, HubID: m.HubID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
+			MsgID: m.MsgID, HubID: m.HubID, HomeID: m.HomeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
 			AgentVersion: m.AgentVersion, UptimeS: m.UptimeS, Buffered: m.Buffered,
 		})
 	case *domain.NetworkCheck:
@@ -41,17 +44,17 @@ func (r *PostgresRepository) Save(ctx context.Context, m domain.Message) (bool, 
 			errText = &m.Error
 		}
 		n, err = r.q.InsertNetworkCheck(ctx, db.InsertNetworkCheckParams{
-			MsgID: m.MsgID, HubID: m.HubID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
+			MsgID: m.MsgID, HubID: m.HubID, HomeID: m.HomeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
 			CheckKind: m.Check, Target: m.Target, Ok: m.OK, LatencyMs: m.LatencyMS, Error: errText,
 		})
 	case *domain.PowerReading:
 		n, err = r.q.InsertPowerReading(ctx, db.InsertPowerReadingParams{
-			MsgID: m.MsgID, HubID: m.HubID, NodeID: m.NodeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
+			MsgID: m.MsgID, HubID: m.HubID, HomeID: m.HomeID, NodeID: m.NodeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
 			MainsPresent: m.MainsPresent, PowerW: m.PowerW, CurrentA: m.CurrentA, VoltageV: m.VoltageV,
 		})
 	case *domain.PowerOutage:
 		n, err = r.q.InsertPowerOutage(ctx, db.InsertPowerOutageParams{
-			MsgID: m.MsgID, HubID: m.HubID, NodeID: m.NodeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
+			MsgID: m.MsgID, HubID: m.HubID, HomeID: m.HomeID, NodeID: m.NodeID, Ts: m.TS, ReceivedAt: m.ReceivedAt,
 			State: m.State, StartedAt: m.StartedAt, EndedAt: m.EndedAt,
 		})
 	default:

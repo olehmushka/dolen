@@ -6,6 +6,8 @@ package db
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Alert struct {
@@ -16,6 +18,7 @@ type Alert struct {
 	Cause      string
 	OpenedAt   time.Time
 	ResolvedAt *time.Time
+	HomeID     string
 }
 
 type Heartbeat struct {
@@ -26,12 +29,26 @@ type Heartbeat struct {
 	AgentVersion string
 	UptimeS      int64
 	Buffered     *int64
+	HomeID       string
+}
+
+type Home struct {
+	ID        string
+	GroupID   pgtype.UUID
+	CreatedAt time.Time
+}
+
+type HomeGroup struct {
+	ID        string
+	ParentID  pgtype.UUID
+	CreatedAt time.Time
 }
 
 type Hub struct {
 	ID          string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+	HomeID      string
 }
 
 type NetworkCheck struct {
@@ -44,6 +61,7 @@ type NetworkCheck struct {
 	Ok         bool
 	LatencyMs  *float64
 	Error      *string
+	HomeID     string
 }
 
 type Node struct {
@@ -51,6 +69,7 @@ type Node struct {
 	ID          string
 	FirstSeenAt time.Time
 	LastSeenAt  time.Time
+	HomeID      string
 }
 
 type PowerOutage struct {
@@ -62,6 +81,7 @@ type PowerOutage struct {
 	State      string
 	StartedAt  time.Time
 	EndedAt    *time.Time
+	HomeID     string
 }
 
 type PowerReading struct {
@@ -74,4 +94,5 @@ type PowerReading struct {
 	PowerW       float64
 	CurrentA     *float64
 	VoltageV     *float64
+	HomeID       string
 }

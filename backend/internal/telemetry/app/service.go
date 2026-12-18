@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -17,9 +18,15 @@ type Repository interface {
 	Save(ctx context.Context, m domain.Message) (stored bool, err error)
 }
 
-// DeviceRecorder moves a hub's or node's last-seen time. The devices
-// context's *app.Service implements it.
+// ErrUnknownHub means the message's hub does not exist, so it has no home.
+// Ingest drops such a message (ADR 0006).
+var ErrUnknownHub = errors.New("hub has no home")
+
+// DeviceRecorder finds a hub's home and moves a hub's or node's last-seen
+// time. adapters.Devices implements it on the devices context.
 type DeviceRecorder interface {
+	// HomeOf returns the home_id of hub hubID, or ErrUnknownHub.
+	HomeOf(ctx context.Context, hubID string) (string, error)
 	RecordHeartbeat(ctx context.Context, hubID string, at time.Time) error
 	RecordNodeSeen(ctx context.Context, hubID, nodeID string, at time.Time) error
 }
@@ -63,12 +70,12 @@ func NewService(repo Repository, devices DeviceRecorder, handlers []EventHandler
 	return &Service{repo: repo, devices: devices, handlers: handlers, log: log}
 }
 
-// Ingest validates one message, stores it once, updates device last-seen
-// and raises its event if it was new. receivedAt is the backend's receive
-// time.
+// Ingest validates one message, finds the home of its hub, stores it once
+// with that home, updates device last-seen and raises its event if it was
+// new. receivedAt is the backend's receive time.
 //
-// Errors: one wrapping domain.ErrInvalidMessage means drop the message; any
-// other error is a storage failure, and Ingest may be called again with the
+// Errors: one wrapping domain.ErrInvalidMessage or ErrUnknownHub means drop
+// the message; any other error is a lookup or storage failure, and Ingest may be called again with the
 // same message (it is idempotent). Device and event handler failures are
 // logged, not returned: the message is already stored.
 func (s *Service) Ingest(ctx context.Context, topic string, payload []byte, receivedAt time.Time) (Outcome, error) {
@@ -77,6 +84,12 @@ func (s *Service) Ingest(ctx context.Context, topic string, payload []byte, rece
 		return 0, err
 	}
 	meta := m.Meta()
+
+	home, err := s.devices.HomeOf(ctx, meta.HubID)
+	if err != nil {
+		return 0, fmt.Errorf("find home of hub %s: %w", meta.HubID, err)
+	}
+	m.AssignHome(home)
 
 	stored, err := s.repo.Save(ctx, m)
 	if err != nil {
