@@ -75,8 +75,8 @@ Gates in the "Must be in place by" column are requirements, not plans: if work i
 | --- | --- | --- | --- | --- | --- |
 | U1 | No self-update or OTA channel exists in the agent or firmware | Grep `agent/` and `firmware/` for download or update code | 5.3-10 | n/a yet | first update channel: artifacts signed by a key Oleh holds; the device verifies the signature (and refuses downgrades) before installing; ADR first |
 | U2 | Release tags are created by Oleh only | `docs/process.md` Releases; branch protection | none | in place | now |
-| U3 | Release artifacts have checksums, and signatures once U1 applies | `docs/playbooks/release.md` once it exists | 5.3-9 | n/a yet | first release that ships a binary off this machine |
-| U4 | Base images pinned to exact versions | `FROM` lines in Dockerfiles; `image:` lines in compose | 5.6-9 | in place (tags) | digests before staging: the compose file on the remote host pins each image by digest (ADR 0009) |
+| U3 | Release artifacts have checksums and signatures. Release images have Sigstore provenance and SBOM attestations, and their digests are in the release notes (ADR 0010) | `.github/workflows/release.yml`; the verify steps in `docs/playbooks/release.md` pass with `gh attestation verify` | 5.3-9 | in place for images (#57); not yet for packages | images: first release tag. Packages: row I1. An update channel on a device still needs U1 |
+| U4 | Base images pinned to exact versions | `FROM` lines in Dockerfiles; `image:` lines in compose; release notes give each image digest (ADR 0010) | 5.6-9 | in place (tags); release digests in place (#57) | digests before staging: the compose file on the remote host pins each image by the digest from the release notes (ADR 0009, row K1) |
 
 ## 7. Untrusted input
 

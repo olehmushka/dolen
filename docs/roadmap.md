@@ -21,9 +21,9 @@ Scope limits, decided 2026-12-18:
 
 | Milestone | Goal | Main parts |
 | --- | --- | --- |
-| [M2](milestones/m02.md) | Secure remote foundation | Oracle Always Free (EU), TLS, own CA and device certificates, claim-code pairing, `home_id` and row-level security, ntfy alerts, home agent packages |
+| [M2](milestones/m02.md) | Secure remote foundation | Oracle Always Free (EU), TLS, own CA and device certificates, claim-code pairing, `home_id` and row-level security, ntfy alerts, home agent packages, signed release images with SBOM (ADR 0010) |
 | M3 | Homes and users | Own passkeys plus Google login, invites, roles and home groups in OpenFGA, web UI (Go templates + htmx, installable PWA), web push, hash-chained audit log |
-| M4 | Insights and data rights | Monthly ISP report, outage history, power-cut schedule plugin (DTEK first), export and delete, alert escalation, signed releases with SBOM |
+| M4 | Insights and data rights | Monthly ISP report, outage history, power-cut schedule plugin (DTEK first), export and delete, alert escalation (signed releases moved to M2) |
 | Later | Mobile app | After the web UI is stable |
 
 ## Hardware track
