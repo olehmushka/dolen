@@ -41,7 +41,8 @@ Identity:
 1. The backend gives each hub its `hub_id` at claim time. The `hub_id` is a lowercase UUIDv7. It fits the current `hub_id` pattern in `api/v0`.
 2. The device certificate has the `hub_id` as its common name and as its only SAN (URI `urn:dolen:hub:<hub_id>`).
 3. Services use names that are not UUIDs, for example `svc-backend`. A device can never get such a name.
-4. In M2 only hubs get device certificates. A power node sends its messages through its hub. Hardware step H2 decides power node identity in a new ADR.
+4. The backend ignores the subject and SANs in the CSR. It uses only the public key, and it sets the name itself.
+5. In M2 only hubs get device certificates. A power node sends its messages through its hub. Hardware step H2 decides power node identity in a new ADR.
 
 Pairing steps (row F backend, row G home agent):
 1. The home agent creates an ECDSA P-256 key pair. The private key file has mode `0600`.
