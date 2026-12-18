@@ -28,6 +28,21 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | claim code | A one-time, short-lived code that binds a new device to one home. | pairing code |
 | device certificate | The X.509 certificate that the Dolen CA signs for one device. The broker identifies the device by it. | device password |
 | ntfy | The self-hosted push service that delivers alerts to phones. | |
+| `home_id` | The UUIDv7 of the home that owns a row. Every table with device data has it. | tenant id |
+| row-level security | The Postgres feature that hides rows of other homes from a query. | RLS (in specs) |
+| Dolen CA | The certificate authority of Dolen: one root CA and one intermediate CA. | PKI |
+| root CA | The top Dolen CA certificate and key. The key stays offline with Oleh. | |
+| intermediate CA | The Dolen CA that `step-ca` runs on the remote host. The root CA signs it. It signs device certificates. | issuing CA |
+| mTLS | TLS where the client also shows a certificate, and the server checks it. | two-way TLS |
+| enrolment | The request in which a new device sends its CSR and gets a claim code. | registration |
+| admin command | A backend CLI command that Oleh runs on the remote host, for example `claim` or `revoke`. | |
+| notification | One push message that tells a person that an alert opened or resolved. | alert |
+| `Notifier` | The backend port that sends a notification. ntfy is its first adapter. | |
+| ntfy topic | The ntfy channel of one home. Its name is random and cannot be guessed. | |
+| `Authorizer` | The backend port that decides if a user may do an action on a home or a home group (M3). | |
+| outbox | A table that records a change in the same transaction, so a worker can send it to another service later. | queue |
+| remote host | The Oracle Cloud VM that runs the backend and the broker. | server, cloud |
+| playbook | A file in `docs/playbooks/` with numbered steps that Oleh runs by hand. | runbook |
 
 ## Work process
 
