@@ -23,6 +23,11 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | internet down | The home agent cannot reach any check target for longer than the threshold. | offline |
 | hub silent | The backend gets no message from a hub for longer than the threshold. | |
 | alert | A record that the backend opens when a rule matches. An alert is open or resolved. | alarm, notification |
+| home | The tenant: one house or flat with its devices and data. A person may belong to several homes. | household, location, structure |
+| home group | A group of homes under one owner. A home group may contain other home groups. | estate, organization |
+| claim code | A one-time, short-lived code that binds a new device to one home. | pairing code |
+| device certificate | The X.509 certificate that the Dolen CA signs for one device. The broker identifies the device by it. | device password |
+| ntfy | The self-hosted push service that delivers alerts to phones. | |
 
 ## Work process
 
