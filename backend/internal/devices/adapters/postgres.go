@@ -7,11 +7,15 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/olehmushka/dolen/backend/internal/devices/adapters/db"
 	"github.com/olehmushka/dolen/backend/internal/devices/domain"
 )
+
+// foreignKeyViolation is the Postgres SQLSTATE for a missing referenced row.
+const foreignKeyViolation = "23503"
 
 // PostgresHubRepository stores hubs and nodes in Postgres (ADR 0001).
 type PostgresHubRepository struct {
@@ -65,6 +69,21 @@ func (r *PostgresHubRepository) UpdateHub(ctx context.Context, id domain.HubID, 
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+// InsertHub implements app.HubRepository.
+func (r *PostgresHubRepository) InsertHub(ctx context.Context, h *domain.Hub) (bool, error) {
+	n, err := db.New(r.pool).InsertHub(ctx, db.InsertHubParams{
+		ID: string(h.ID()), HomeID: h.HomeID(), FirstSeenAt: h.FirstSeen(), LastSeenAt: h.LastSeen(),
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
+		return false, domain.ErrHomeNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("insert hub: %w", err)
+	}
+	return n == 1, nil
 }
 
 // GetHub implements app.HubRepository.

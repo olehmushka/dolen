@@ -31,8 +31,8 @@ Gates in the "Must be in place by" column are requirements, not plans: if work i
 
 | # | Check | How to verify | ETSI EN 303 645 | Status | Must be in place by |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Mosquitto refuses anonymous clients | `deploy/compose/mosquitto/mosquitto.conf` has `allow_anonymous false`; `mosquitto_sub -h 127.0.0.1 -t '#' -C 1 -W 3` without `-u` is refused | 5.5-4 | in place | now |
-| A2 | One shared MQTT dev credential; no per-device credentials, no ACLs (any client can publish as any hub) | `mosquitto.conf`, ADR 0002 | 5.1-2A | M1 limit | before remote hosting: one device certificate per hub, mTLS only, ACL `dolen/v0/%u/#`; the local stack also uses mTLS with a dev CA (ADR 0007, rows E and G) |
+| A1 | Mosquitto refuses anonymous clients | `deploy/compose/mosquitto/mosquitto.conf` has `allow_anonymous false` and `require_certificate true`; `make e2e` tests `TestBrokerRefusesNoCert` and `TestBrokerRefusesOtherCA` pass | 5.5-4 | in place | now |
+| A2 | Each client has its own certificate from the Dolen CA, and no client has a shared MQTT password. The certificate common name is the MQTT username. The ACL lets a hub write only to `dolen/v0/<hub_id>/#` and read nothing. Only `svc-backend` reads `dolen/v0/+/#` | `deploy/compose/mosquitto/mosquitto.conf` and `acl`; `make e2e` tests `TestHubCannotPublishToOtherHub` and `TestDeviceCannotSubscribe` pass (ADR 0007, #53) | 5.1-2A | in place in the local stack (dev CA); the home agent connects with row G | the remote host with the first deploy (row K1) |
 | A3 | Backend HTTP API (`/alerts`, `/hubs`, `/healthz`) has no authentication | `backend/internal/*/ports/http.go` | 5.5-5 | M1 limit | before the backend listens on anything but localhost |
 | A4 | Backend HTTP responses never echo input or internal errors | `alerting/ports/http.go` (400 and 500 bodies are fixed strings) | 5.6-2 | in place | now |
 | A5 | Containers run as non-root | `USER nonroot` in `backend/Dockerfile` and `agent/Dockerfile` | 5.6-7 | in place | now |
@@ -48,7 +48,7 @@ Gates in the "Must be in place by" column are requirements, not plans: if work i
 | S3 | Real secrets only as SOPS + age `deploy/secrets/*.enc.yaml`; the age key is only with Oleh, never in the repo, CI or an agent session. The intermediate CA key password and the ntfy backend token are such secrets | `.gitignore` rules for `deploy/secrets/`, `*.age`, `*.key`; `ls deploy/secrets` | 5.5-8 | n/a yet (no real secret exists) | first real secret: the intermediate CA password (ADR 0007, row E) |
 | S4 | Credentials come from env, never flags or URLs (keeps them out of `ps` and logs) | `backend/README.md` (`MQTT_URL` has no credentials), `agent/README.md`, simulator README | 5.5-8 | in place | now |
 | S5 | No paid API key or AI service anywhere, CI included | `.github/workflows/`, `.env.example` | none | in place | now |
-| S6 | Broker password file is built inside the container, not written to the repo | `deploy/compose/mosquitto/entrypoint.sh` | 5.4-3 | in place | now |
+| S6 | The broker has no password file (since #53). Dev CA keys exist only in `deploy/dev-ca/`, which git ignores | `.gitignore` has `/deploy/dev-ca/`; `git ls-files deploy/dev-ca` prints nothing; gitleaks (S1) is green | 5.4-3 | in place | now |
 
 ## 4. Device pairing
 
@@ -57,15 +57,15 @@ Gates in the "Must be in place by" column are requirements, not plans: if work i
 | D1 | A hub or node auto-registers on its first message; the only gate is the broker password | `backend/README.md` devices section | 5.5-5 | M1 limit | before any hub outside Oleh's machine: claim code pairing; the backend gives the `hub_id` and ignores names in the CSR (ADR 0007, rows F and G) |
 | D2 | Ids in the topic must equal ids in the payload | `telemetry/domain` tests, `backend/test/telemetry_ingest_test.go` (hub mismatch dropped) | 5.13-1B | in place | now |
 | D3 | A power node can only report under the hub it is paired with | Needs D1. In M2 a power node sends through its hub and has no device certificate (ADR 0007) | 5.5-4 | n/a yet | hardware step H2: a new ADR on power node identity |
-| D4 | Revoking a device stops its messages being accepted: the admin command `revoke` revokes the certificate in `step-ca`, the broker loads the CRL, and the backend drops messages from a revoked hub | ADR 0007; test with a revoked certificate (M2 exit criterion) | 5.5-8 | n/a yet | with pairing (rows E and F) |
+| D4 | Revoking a device stops its messages being accepted: the admin command `revoke` revokes the certificate in `step-ca`, the broker loads the CRL, and the backend drops messages from a revoked hub | ADR 0007; `make ca-revoke-test` on the dev stack and the `make e2e` test `TestRevokedCertRefused` pass. A reload (SIGHUP) refuses new connections, but only a restart drops an open session (#53) | 5.5-8 | broker part in place (row E); `dolenctl revoke` and the backend check not yet | with pairing (row F) |
 
 ## 5. Transport security (TLS)
 
 | # | Check | How to verify | ETSI EN 303 645 | Status | Must be in place by |
 | --- | --- | --- | --- | --- | --- |
-| T1 | All plain-text ports bind to `127.0.0.1` only. On the remote host, the Oracle security list and the host firewall allow only TCP 22, 443, 8883 and 9000 | `deploy/compose/compose.yaml` `ports:`; `ss -tlnp` with the stack up shows no `0.0.0.0` for 5432, 1883, 8080; on the remote host Oleh runs `ss -tlnp` and reads the firewall rules | 5.6-1 | in place | now; the remote host part with the first deploy (row K1, ADR 0009) |
-| T2 | MQTT is plain text; the agent refuses `tls = true` | `agent/README.md`, ADR 0002 | 5.5-1 | M1 limit | any non-loopback broker: one listener on 8883 with TLS and `require_certificate true`, no plain-text listener (ADR 0007, row E) |
-| T3 | Backend can dial `tls://` brokers | `backend/README.md` `MQTT_URL` | 5.5-1 | in place (unused) | same as T2 |
+| T1 | All plain-text ports bind to `127.0.0.1` only. On the remote host, the Oracle security list and the host firewall allow only TCP 22, 443, 8883 and 9000 | `deploy/compose/compose.yaml` `ports:`; `ss -tlnp` with the stack up shows no `0.0.0.0` for 5432, 8883, 8080, 9000; on the remote host Oleh runs `ss -tlnp` and reads the firewall rules | 5.6-1 | in place | now; the remote host part with the first deploy (row K1, ADR 0009) |
+| T2 | The broker has one MQTT listener, on 8883, with TLS 1.2 or newer and `require_certificate true`. It has no plain-text listener | `deploy/compose/mosquitto/mosquitto.conf`; `openssl s_client -connect 127.0.0.1:8883` with no client certificate is refused (ADR 0007, #53) | 5.5-1 | in place in the local stack; the M1 home agent cannot use TLS until row G, so its compose service is off | the remote host with the first deploy (row K1) |
+| T3 | The backend connects to the broker over mTLS as `svc-backend`. It trusts only the root in `MQTT_CA_FILE` | `backend/README.md` (`MQTT_URL`, `MQTT_CA_FILE`, `MQTT_CERT_FILE`, `MQTT_KEY_FILE`); `make e2e` | 5.5-1 | in place | now |
 | T4 | Postgres is reached with `sslmode=disable` | `DATABASE_URL` in `deploy/compose/compose.yaml` | 5.5-1 | M1 limit | Postgres on another host. On the remote host Postgres binds only to the internal Docker network (ADR 0009) |
 | T5 | HTTP API is plain text | compose | 5.8-1 | M1 limit | before A3 is lifted. Public endpoints (enrol API, ntfy) use TLS through Caddy on 443; the HTTP API stays private, behind an SSH tunnel (ADR 0009) |
 

@@ -59,7 +59,7 @@ def parse_ts(s: str) -> datetime:
 
 
 class ContractTest(unittest.TestCase):
-    hub, node = "hub-dev", "node-sim-01"
+    hub, node = sim.DEFAULT_HUB, "node-sim-01"
 
     def assertValid(self, msg: dict) -> None:
         errors = [e.message for e in VALIDATORS[msg["kind"]].iter_errors(msg)]
@@ -141,7 +141,7 @@ class CommandTest(unittest.TestCase):
         published = []
         clock = iter(x * 1.0 for x in range(100))
         with unittest.mock.patch("sim.time.monotonic", lambda: next(clock)):
-            sim.run_outage(published.append, "hub-dev", "n1", duration=4, interval=1, sleep=slept.append)
+            sim.run_outage(published.append, sim.DEFAULT_HUB, "n1", duration=4, interval=1, sleep=slept.append)
         off = [p for p in published if p["kind"] == "power_reading" and not p["mains_present"]]
         self.assertGreaterEqual(len(off), 2)
         self.assertEqual(published[-2]["state"], "ended")
@@ -153,12 +153,12 @@ class CommandTest(unittest.TestCase):
             raise KeyboardInterrupt
 
         with self.assertRaises(KeyboardInterrupt):
-            sim.run_outage(published.append, "hub-dev", "n1", duration=10, interval=1, sleep=interrupt)
+            sim.run_outage(published.append, sim.DEFAULT_HUB, "n1", duration=10, interval=1, sleep=interrupt)
         self.assertEqual(published[-1]["state"], "ended")
 
     def test_run_loop_commands(self):
         published = []
-        sim.run_loop(published.append, "hub-dev", "n1", interval=5, commands=io.StringIO("o\nr\no\nq\n"))
+        sim.run_loop(published.append, sim.DEFAULT_HUB, "n1", interval=5, commands=io.StringIO("o\nr\no\nq\n"))
         states = [p["state"] for p in published if p["kind"] == "power_outage"]
         # o, r, o, then q closes the open outage on exit.
         self.assertEqual(states, ["started", "ended", "started", "ended"])
@@ -168,6 +168,23 @@ class CommandTest(unittest.TestCase):
     def test_interval_must_be_positive(self):
         with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr", io.StringIO()):
             sim.parse_args(["run", "--interval", "0"])
+
+
+    def test_default_hub_is_uuid7(self):
+        # The dev CA's simulator certificate has this id as its common name.
+        self.assertRegex(sim.DEFAULT_HUB, r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+    def test_broker_mode_needs_tls_files(self):
+        err = io.StringIO()
+        with unittest.mock.patch.dict("os.environ", {}, clear=True), unittest.mock.patch("sys.stderr", err):
+            self.assertEqual(sim.main(["outage", "--cafile", "ca.crt", "-d", "0"]), 2)
+        self.assertIn("--cert, --key", err.getvalue())
+
+    def test_tls_defaults_from_env(self):
+        env = {"MQTT_CA_FILE": "ca", "MQTT_CERT_FILE": "c", "MQTT_KEY_FILE": "k", "MQTT_TLS_PORT": "18883"}
+        with unittest.mock.patch.dict("os.environ", env, clear=True):
+            a = sim.parse_args(["run"])
+        self.assertEqual((a.cafile, a.cert, a.key, a.port), ("ca", "c", "k", 18883))
 
 
 if __name__ == "__main__":

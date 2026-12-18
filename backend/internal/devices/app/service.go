@@ -16,6 +16,9 @@ type HubRepository interface {
 	// returns domain.ErrHubNotFound when the hub does not exist: a hub never
 	// registers itself (ADR 0007).
 	UpdateHub(ctx context.Context, id domain.HubID, fn func(*domain.Hub) error) error
+	// InsertHub stores a new hub. It returns false, and changes nothing, when
+	// the hub exists. It returns domain.ErrHomeNotFound for an unknown home.
+	InsertHub(ctx context.Context, h *domain.Hub) (bool, error)
 	// GetHub returns domain.ErrHubNotFound when the hub is unknown.
 	GetHub(ctx context.Context, id domain.HubID) (*domain.Hub, error)
 	// ListHubs returns every hub with its nodes, ordered by id.
@@ -72,6 +75,37 @@ func (s *Service) RecordNodeSeen(ctx context.Context, hubID, nodeID string, at t
 		return fmt.Errorf("record node %s seen for hub %s: %w", nid, hid, err)
 	}
 	return nil
+}
+
+// AddHub adds hub hubID to home homeID without pairing, for dev and tests
+// (dolenctl add-hub). Pairing (row F, claim) replaces it. It returns true
+// when it added the hub and false when the hub was already in that home. It
+// returns domain.ErrHubInOtherHome when the hub belongs to another home and
+// domain.ErrHomeNotFound for an unknown home.
+func (s *Service) AddHub(ctx context.Context, hubID, homeID string, at time.Time) (bool, error) {
+	id, err := domain.ParseNewHubID(hubID)
+	if err != nil {
+		return false, fmt.Errorf("add hub: %w", err)
+	}
+	home, err := domain.ParseHomeID(homeID)
+	if err != nil {
+		return false, fmt.Errorf("add hub: %w", err)
+	}
+	added, err := s.repo.InsertHub(ctx, domain.NewHub(id, home, at))
+	if err != nil {
+		return false, fmt.Errorf("add hub %s: %w", id, err)
+	}
+	if added {
+		return true, nil
+	}
+	h, err := s.repo.GetHub(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("add hub %s: %w", id, err)
+	}
+	if h.HomeID() != home {
+		return false, fmt.Errorf("add hub %s: %w", id, domain.ErrHubInOtherHome)
+	}
+	return false, nil
 }
 
 // LastSeen returns when hub hubID was last heard from, or

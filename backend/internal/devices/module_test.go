@@ -15,3 +15,11 @@ func TestModuleGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestCoreModuleGraph checks that dolenctl can use CoreModule: the CLI
+// platform has no HTTP mux.
+func TestCoreModuleGraph(t *testing.T) {
+	if err := fx.ValidateApp(platform.CLIModule, CoreModule); err != nil {
+		t.Fatal(err)
+	}
+}

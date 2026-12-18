@@ -16,10 +16,17 @@ var (
 	ErrInvalidID = errors.New("invalid device id")
 	// ErrHubNotFound means no hub with that id has been registered.
 	ErrHubNotFound = errors.New("hub not found")
+	// ErrHomeNotFound means the home a hub should join does not exist.
+	ErrHomeNotFound = errors.New("home not found")
+	// ErrHubInOtherHome means the hub exists and belongs to another home.
+	ErrHubInOtherHome = errors.New("hub belongs to another home")
 )
 
 // idPattern is deviceId from api/v0/schemas/envelope.schema.json.
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// uuidPattern is a lowercase UUID, as Postgres prints it.
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // HubID is an opaque generated hub id. It is never a name, address or MAC.
 type HubID string
@@ -33,6 +40,24 @@ func ParseHubID(s string) (HubID, error) {
 		return "", fmt.Errorf("hub id: %w", ErrInvalidID)
 	}
 	return HubID(s), nil
+}
+
+// ParseNewHubID validates the id of a hub that joins a home now. Since ADR
+// 0007 a new hub id is a lowercase UUIDv7, so it can never equal a service
+// name such as svc-backend. Older hubs keep ids that match only the contract.
+func ParseNewHubID(s string) (HubID, error) {
+	if !uuidPattern.MatchString(s) || s[14] != '7' {
+		return "", fmt.Errorf("new hub id must be a lowercase UUIDv7: %w", ErrInvalidID)
+	}
+	return HubID(s), nil
+}
+
+// ParseHomeID validates a home id: a lowercase UUID (ADR 0006).
+func ParseHomeID(s string) (string, error) {
+	if !uuidPattern.MatchString(s) {
+		return "", fmt.Errorf("home id must be a lowercase UUID: %w", ErrInvalidID)
+	}
+	return s, nil
 }
 
 // ParseNodeID validates s against the contract pattern.

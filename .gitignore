@@ -16,6 +16,8 @@ coverage.*
 *.key
 deploy/secrets/*
 !deploy/secrets/*.enc.yaml
+# Throwaway dev CA keys from scripts/dev-ca/init.sh (#53)
+/deploy/dev-ca/
 
 # Editors and OS
 .idea/

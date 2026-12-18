@@ -32,24 +32,19 @@ cd dolen
 make up
 ```
 
-On the first run `make up` copies `.env.example` to `.env` (dev-only credentials, gitignored), builds the backend and agent images, and waits until every service is healthy. A cold first run, with images to pull and the Rust agent to build, is the slow part; later runs take seconds.
+On the first run `make up` copies `.env.example` to `.env` (dev-only credentials, gitignored), creates the throwaway dev CA in `deploy/dev-ca/` (gitignored), builds the backend image, waits until every service is healthy, and adds the simulator's dev hub to a home. A cold first run, with images to pull, is the slow part; later runs take seconds. The agent service is off until it supports mTLS (M2 row G).
 
-If a port is taken, `make up` fails to bind. Change `POSTGRES_PORT`, `MQTT_PORT` or `BACKEND_PORT` in `.env` and run it again. The commands below assume the defaults; use your port instead of `8080` if you changed it.
+If a port is taken, `make up` fails to bind. Change `POSTGRES_PORT`, `MQTT_TLS_PORT`, `STEP_CA_PORT` or `BACKEND_PORT` in `.env` and run it again. The commands below assume the defaults; use your port instead of `8080` if you changed it.
 
 ## 3. Check it works
 
 ```sh
 curl -s 127.0.0.1:8080/healthz    # {"status":"ok"}
-curl -s 127.0.0.1:8080/hubs       # hub-dev listed, last_seen moving every 10 s
+curl -s 127.0.0.1:8080/hubs       # the dev hub 019b3000-...-00000000d001 listed
 curl -s 127.0.0.1:8080/alerts     # {"alerts":[]}
 ```
 
-`hub-dev` can take up to 10 seconds to appear: that is the agent's heartbeat interval. To watch the raw MQTT messages:
-
-```sh
-docker compose -f deploy/compose/compose.yaml --env-file .env exec mosquitto \
-  sh -c 'mosquitto_sub -u "$MQTT_USER" -P "$MQTT_PASSWORD" -t "dolen/v0/#" -v'
-```
+The broker accepts only mTLS clients. To watch the raw MQTT messages, see [deploy/README.md](../../deploy/README.md), dev CA and mTLS.
 
 ## 4. See a power alert (needs uv)
 
@@ -65,7 +60,7 @@ wait;    curl -s '127.0.0.1:8080/alerts?state=resolved'   # the same alert with 
 
 ## 5. See an internet-down alert (optional, about 3 minutes)
 
-The agent pings public hosts. To fake an outage without cutting your own internet, point its checks at a documentation address that never answers.
+This step needs the agent, which is off until M2 row G gives it a certificate. The agent pings public hosts. To fake an outage without cutting your own internet, point its checks at a documentation address that never answers.
 
 1. In `deploy/compose/agent/agent.toml`, set `ping = ["192.0.2.1"]` and the DNS `server = "192.0.2.1"`.
 2. Recreate the agent only:
@@ -79,7 +74,7 @@ The agent pings public hosts. To fake an outage without cutting your own interne
 
 ```sh
 make test    # compose config, API contract examples, simulator, Go and Rust unit tests
-make e2e     # integration tests on throwaway Postgres and Mosquitto: MQTT -> Postgres -> alert
+make e2e     # integration tests on throwaway Postgres and Mosquitto (mTLS): MQTT -> Postgres -> alert, ACLs, CRL
 ```
 
 `make e2e` needs Docker and Go, and does not need the stack: it starts its own containers and fails, rather than skips, if Docker is unavailable. CI runs the same tests in the `go` job.
@@ -88,7 +83,7 @@ make e2e     # integration tests on throwaway Postgres and Mosquitto: MQTT -> Po
 
 ```sh
 make down        # stop, keep data
-make down V=1    # stop and delete the Postgres, Mosquitto and agent buffer volumes
+make down V=1    # stop and delete the Postgres, Mosquitto and agent buffer volumes; the dev CA stays
 ```
 
 ## Troubleshooting
@@ -99,6 +94,7 @@ make down V=1    # stop and delete the Postgres, Mosquitto and agent buffer volu
 | `address already in use` | Change the port in `.env` (step 2) |
 | `unknown flag: --wait` | Compose is older than v2.20; update Docker |
 | `/healthz` returns 503 | Postgres is not ready or crashed: `make logs`, then `make down` and `make up` |
-| `hub-dev` never appears | Agent can't reach the broker: `make logs` and look for `agent` errors; check `MQTT_USER` / `MQTT_PASSWORD` in `.env` match |
+| `make sim-outage`: "TLS handshake failed" or "no CONNACK" | The dev CA changed or the certificate was revoked: stop the stack, delete `deploy/dev-ca/`, run `make up` |
+| `init.sh: ... holds no complete dev CA` | An earlier `make up` stopped during CA creation: delete `deploy/dev-ca/` and run `make up` |
 | Strange state after editing migrations or `.env` credentials | `make down V=1`, then `make up` (deletes local data) |
 | `make sim-outage`: `uv: not found` | Install uv, or run `scripts/sim-power-node/sim.py` with a Python that has `paho-mqtt` |
