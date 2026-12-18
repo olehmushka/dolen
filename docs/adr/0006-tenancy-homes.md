@@ -1,6 +1,6 @@
 # ADR 0006: Tenancy with homes and home groups
 
-- Status: proposed
+- Status: accepted (by Oleh on 2026-12-18)
 - Date: 2026-12-18
 - Deciders: Oleh
 

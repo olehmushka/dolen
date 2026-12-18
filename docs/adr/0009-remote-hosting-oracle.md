@@ -1,6 +1,6 @@
 # ADR 0009: Remote hosting on Oracle Cloud Always Free
 
-- Status: proposed
+- Status: accepted (by Oleh on 2026-12-18)
 - Date: 2026-12-18
 - Deciders: Oleh
 
