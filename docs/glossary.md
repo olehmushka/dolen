@@ -43,6 +43,30 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | outbox | A table that records a change in the same transaction, so a worker can send it to another service later. | queue |
 | remote host | The Oracle Cloud VM that runs the backend and the broker. | server, cloud |
 | playbook | A file in `docs/playbooks/` with numbered steps that Oleh runs by hand. | runbook |
+| `step-ca` | The Smallstep CA server on the remote host. It holds the intermediate CA and issues, renews and revokes device certificates. | |
+| Caddy | The web server on the remote host that ends public TLS on port 443 for the enrol API and ntfy. | proxy, gateway |
+| ntfy.sh relay | The public ntfy.sh service that wakes the ntfy app on an iPhone through Apple push. It never gets the notification text. | |
+| CSR | A certificate signing request: the public key that a device sends at enrolment. | |
+| CRL | The certificate revocation list that `step-ca` writes and the broker loads. | |
+| admin web page | The small backend web page for Oleh, reachable only through an SSH tunnel (row O). | admin panel, dashboard |
+
+## Security
+
+| Term | Meaning | Do not use for this |
+| --- | --- | --- |
+| threat model | The file `docs/security/threat-model.md`: the data flow diagram and the threats with their mitigations. | |
+| STRIDE | Six threat types: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. | |
+| data flow diagram | The diagram of elements, the flows between them and the trust boundaries. | architecture diagram |
+| trust boundary | A line where data passes between parts that different parties control, for example home and remote host. | perimeter |
+| threat | One way an attacker or a failure can harm Dolen, with one STRIDE type and one id. | risk |
+| mitigation | What Dolen does to stop or limit a threat. | control, fix |
+| accepted threat | A threat that Dolen does not mitigate, with a reason that Oleh approves. | |
+| ETSI EN 303 645 | The European standard of baseline security for consumer IoT. The checklist maps its items to provisions of V3.1.3. | ETSI (alone) |
+| provision | One numbered requirement of ETSI EN 303 645, for example `5.5-1`. | clause, control |
+| vulnerability report | A private report of a security problem through GitHub private vulnerability reporting (`SECURITY.md`). | bug report |
+| maintainer | The person who handles vulnerability reports for Dolen. `SECURITY.md` uses this word, not a name. | |
+| supported version | A release tag that gets security fixes. Only the latest tag of each component is supported. | |
+| safe harbour | The promise in `SECURITY.md` that Dolen does not take legal action against good-faith research. | |
 
 ## Work process
 
