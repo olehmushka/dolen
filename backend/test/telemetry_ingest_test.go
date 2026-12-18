@@ -30,8 +30,13 @@ func TestTelemetryIngest(t *testing.T) {
 	publish(t, pub, hbTopic, "not json at all")
 	publish(t, pub, hbTopic, `{"schema_version":"v0","kind":"heartbeat"}`)
 	publish(t, pub, hbTopic, heartbeat("NOT-A-UUID"))
-	publish(t, pub, "dolen/v0/hub-other/heartbeat", heartbeat(newMsgID(t))) // hub mismatch
-	publish(t, pub, hbTopic, `{"pad":"`+strings.Repeat("x", 8192)+`"}`)     // oversize
+	// Hub B, a known hub, may publish only on its own topics (ACL), but its
+	// payload claims hub A. The backend must drop it (checklist D2).
+	seedHub(t, pool, hubBID)
+	spoof := newMsgID(t)
+	hubB := newClient(t, broker, broker.PKI.ClientTLS(broker.PKI.Issue(hubBID)), "dolen-it-hub-b")
+	publish(t, hubB, "dolen/v0/"+hubBID+"/heartbeat", heartbeat(spoof)) // hub mismatch
+	publish(t, pub, hbTopic, `{"pad":"`+strings.Repeat("x", 8192)+`"}`) // oversize
 	publish(t, pub, "dolen/v0/"+hubID+"/unknown", "{}")
 
 	// The same msg_id twice: stored once.
@@ -65,7 +70,7 @@ func TestTelemetryIngest(t *testing.T) {
 		{"duplicate stored once", "SELECT count(*) FROM heartbeats WHERE msg_id = $1", []any{dup}, 1},
 		{"reading stored", "SELECT count(*) FROM power_readings WHERE msg_id = $1 AND NOT mains_present", []any{reading}, 1},
 		{"outage stored", "SELECT count(*) FROM power_outages WHERE msg_id = $1 AND state = 'started'", []any{outage}, 1},
-		{"no row for mismatched hub", "SELECT count(*) FROM heartbeats WHERE hub_id <> $1", []any{hubID}, 0},
+		{"no row for mismatched hub", "SELECT count(*) FROM heartbeats WHERE hub_id <> $1 OR msg_id = $2", []any{hubID, spoof}, 0},
 		{"hub last-seen moved", "SELECT count(*) FROM hubs WHERE id = $1 AND last_seen_at > first_seen_at", []any{hubID}, 1},
 		{"messages in the hub's home", "SELECT count(*) FROM heartbeats WHERE hub_id = $1 AND home_id <> $2", []any{hubID, b.HomeID}, 0},
 		{"node registered by devices", "SELECT count(*) FROM nodes WHERE hub_id = $1 AND id = 'node-1'", []any{hubID}, 1},

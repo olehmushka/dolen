@@ -37,10 +37,12 @@ func TestUnknownHubDropped(t *testing.T) {
 	pub := newPublisher(t, broker)
 	awaitIngest(t, pub, b.Pool)
 
-	const stranger = "hub-nohome"
-	publish(t, pub, "dolen/v0/"+stranger+"/heartbeat",
+	// The stranger has a valid certificate but no home: it was never added.
+	const stranger = "019b3000-0000-7000-8000-0000000000ff"
+	spub := newClient(t, broker, broker.PKI.ClientTLS(broker.PKI.Issue(stranger)), "dolen-it-stranger")
+	publish(t, spub, "dolen/v0/"+stranger+"/heartbeat",
 		strings.ReplaceAll(heartbeat(newMsgID(t)), hubID, stranger))
-	publish(t, pub, "dolen/v0/"+stranger+"/power/node-1/reading",
+	publish(t, spub, "dolen/v0/"+stranger+"/power/node-1/reading",
 		`{"schema_version":"v0","kind":"power_reading","hub_id":"`+stranger+`","ts":"2026-12-16T10:00:00Z",`+
 			`"msg_id":"`+newMsgID(t)+`","node_id":"node-1","mains_present":true,"power_w":10}`)
 
@@ -153,7 +155,7 @@ func TestDolenctl(t *testing.T) {
 	run := func(t *testing.T, wantCode int, args ...string) string {
 		t.Helper()
 		var out, errOut bytes.Buffer
-		if code := platform.RunCLI(args, &out, &errOut, platform.CLIModule, homes.Module); code != wantCode {
+		if code := platform.RunCLI(args, &out, &errOut, platform.CLIModule, homes.Module, devices.CoreModule); code != wantCode {
 			t.Fatalf("dolenctl %v: exit %d, want %d; stderr: %s", args, code, wantCode, errOut.String())
 		}
 		return out.String()
@@ -186,6 +188,17 @@ func TestDolenctl(t *testing.T) {
 		}
 	}
 
+	// add-hub puts a hub in a home, as `make up` does for the simulator.
+	const devHub = "019b3000-0000-7000-8000-00000000d001"
+	for range 2 { // the second run changes nothing
+		if out := run(t, 0, "add-hub", "--home", home, devHub); out != devHub+"\n" {
+			t.Fatalf("add-hub printed %q", out)
+		}
+	}
+	if n := count(t, pool, "SELECT count(*) FROM hubs WHERE id = $1 AND home_id = $2", devHub, home); n != 1 {
+		t.Fatal("add-hub did not store the hub in its home")
+	}
+
 	// Errors: nothing on stdout.
 	for _, c := range []struct {
 		code int
@@ -195,7 +208,11 @@ func TestDolenctl(t *testing.T) {
 		{2, []string{"no-such-command"}},
 		{2, []string{"create-home", "--group", "not-a-uuid"}},
 		{2, []string{"create-home", "extra"}},
-		{1, []string{"create-home", "--group", "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"}}, // unknown group
+		{1, []string{"create-home", "--group", "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b"}},                                    // unknown group
+		{2, []string{"add-hub", devHub}},                                                                                   // no --home
+		{2, []string{"add-hub", "--home", home, "svc-backend"}},                                                            // not a UUIDv7
+		{1, []string{"add-hub", "--home", grouped, devHub}},                                                                // hub in another home
+		{1, []string{"add-hub", "--home", "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0b", "019b3000-0000-7000-8000-00000000d002"}}, // unknown home
 	} {
 		if out := run(t, c.code, c.args...); out != "" {
 			t.Errorf("dolenctl %v printed %q on stdout", c.args, out)

@@ -50,6 +50,7 @@ docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolen
 docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolenctl create-group [--parent <group_id>]
 docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolenctl create-home --group <group_id>
 docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolenctl list-homes   # <home_id>\t<group_id or ->
+docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolenctl add-hub --home <home_id> <hub_id>
 ```
 
 Run these from the repo root (shown as `docker compose exec backend dolenctl ...` in short). A context adds a command by providing a `platform.Command` into the fx group `platform.AdminCommandsGroup` (`admin_commands`).
@@ -59,7 +60,8 @@ Run these from the repo root (shown as `docker compose exec backend dolenctl ...
 `internal/devices` is the hub and node registry: which hubs and power nodes exist and when each was last heard from. Ids are the contract's opaque generated ids (`api/v0`, `^[a-z0-9][a-z0-9-]{0,62}$`); no personal data.
 
 - **Commands** on `*app.Service`: `RecordHeartbeat(ctx, hubID, at)` and `RecordNodeSeen(ctx, hubID, nodeID, at)`. The telemetry ingest (#13) calls them through an interface in its own app layer. `at` is the time the backend received the message, not the agent's `ts`. Last-seen only moves forward, so replayed buffered messages never make a device look older.
-- **No auto-register** (since #51, ADR 0007): a hub never registers itself. `RecordHeartbeat` and `RecordNodeSeen` return `domain.ErrHubNotFound` for an unknown hub. Pairing (M2 row F, `dolenctl claim`) will create hubs. Until then, a fresh dev database (`make down V=1`) has no hubs, so the backend stores no messages from the dev agent or the simulator. A database that already had hubs keeps them in the default home. A new node joins on its first message, in its hub's home.
+- **No auto-register** (since #51, ADR 0007): a hub never registers itself. `RecordHeartbeat` and `RecordNodeSeen` return `domain.ErrHubNotFound` for an unknown hub. Pairing (M2 row F, `dolenctl claim`) will create hubs. A database that already had hubs keeps them in the default home. A new node joins on its first message, in its hub's home.
+- **`dolenctl add-hub --home <home_id> <hub_id>`** (#53): adds a hub to a home without pairing, for the dev stack and tests. `make up` runs it for the simulator's dev hub. The hub id must be a lowercase UUIDv7 (ADR 0007), so it can never equal a service name such as `svc-backend`. A second run for the same home changes nothing and exits 0; a hub in another home or an unknown home is an error (exit 1). It prints the hub id. `devices.CoreModule` provides it; `devices.Module` adds `GET /hubs` for the server. Row F's `claim` replaces it.
 - **Query** `HomeOf(ctx, hubID) (string, error)`: the hub's `home_id`, or `domain.ErrHubNotFound`. Telemetry calls it before it stores a message.
 - **Query** `LastSeen(ctx, hubID) (time.Time, error)`, returning `domain.ErrHubNotFound` for an unknown hub. Alerting (#14) declares a one-method interface for it in `alerting/app` and binds `*app.Service` to it with `fx.As`.
 - **HTTP** `GET /hubs`:
@@ -83,12 +85,17 @@ Run these from the repo root (shown as `docker compose exec backend dolenctl ...
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `MQTT_URL` | `mqtt://127.0.0.1:1883` | Broker, `mqtt://` or `tls://`; no credentials in the URL |
-| `MQTT_USER` | empty | Broker user; empty connects without credentials |
-| `MQTT_PASSWORD` | empty | Broker password; never logged |
+| `MQTT_URL` | `mqtt://127.0.0.1:1883` | Broker, `mqtt://` or `tls://`; no credentials in the URL. The compose stack uses `tls://mosquitto:8883` |
+| `MQTT_CA_FILE` | empty | PEM root CA that the broker certificate must chain to; the only trusted root (no system roots). Required with `tls://` |
+| `MQTT_CERT_FILE` | empty | PEM client certificate (common name `svc-backend`, ADR 0007). Set with `MQTT_KEY_FILE` |
+| `MQTT_KEY_FILE` | empty | PEM private key of the client certificate; never logged |
+| `MQTT_USER` | empty | Broker user; the mTLS broker does not use it |
+| `MQTT_PASSWORD` | empty | Broker password; never logged; the mTLS broker does not use it |
 | `MQTT_CLIENT_ID` | `dolen-backend` | Fixed id that keeps the broker session; letters, digits, dashes |
 
-Integration tests: `make e2e` (from the repo root) or `go test ./test/` start Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config) and publish real messages. The helper adds the test hub to a new home with SQL, as pairing will. `TestTelemetryIngest` covers storage and bad input; `TestUnknownHubDropped` proves that a message from a hub with no home is not stored; `TestHomesMigrationOnM1Data` runs the homes migration over M1 rows; `TestDolenctl` runs the admin commands; `TestAlertingEndToEnd` runs the full app and reads `GET /alerts` for the internet-down threshold and recovery and a power outage opened and resolved. `make e2e` fails without Docker; plain `go test` skips.
+The backend refuses to start when the TLS files are inconsistent: a `tls://` URL without `MQTT_CA_FILE`, a certificate without its key, TLS files with an `mqtt://` URL, or files that do not load. TLS 1.2 is the minimum.
+
+Integration tests: `make e2e` (from the repo root) or `go test ./test/` start Postgres and Mosquitto (with `deploy/compose/mosquitto`'s config, ACL and entrypoint) and publish real messages over mTLS. `test/pki_test.go` makes a throwaway root CA, intermediate CA, CRLs and certificates in Go, so CI needs no `step-ca`. The backend connects as `svc-backend`; the test hub publishes with a certificate whose common name is its hub id. The helper adds the test hub to a new home with SQL, as pairing will. `broker_mtls_test.go` proves the broker side of ADR 0007: no certificate and a certificate from another CA are refused; hub A cannot publish below hub B's id (PUBACK "not authorized", nothing stored); a hub receives nothing; a revoked certificate is refused after a reload (SIGHUP), and its open session stays until a restart. `TestTelemetryIngest` covers storage and bad input; `TestUnknownHubDropped` proves that a message from a hub with no home is not stored; `TestHomesMigrationOnM1Data` runs the homes migration over M1 rows; `TestDolenctl` runs the admin commands; `TestAlertingEndToEnd` runs the full app and reads `GET /alerts` for the internet-down threshold and recovery and a power outage opened and resolved. `make e2e` fails without Docker; plain `go test` skips.
 
 ## alerting
 

@@ -34,6 +34,7 @@ Older docs use some words loosely, for example "agent" for two things. Do not re
 | root CA | The top Dolen CA certificate and key. The key stays offline with Oleh. | |
 | intermediate CA | The Dolen CA that `step-ca` runs on the remote host. The root CA signs it. It signs device certificates. | issuing CA |
 | mTLS | TLS where the client also shows a certificate, and the server checks it. | two-way TLS |
+| dev CA | A throwaway Dolen CA for the local stack. `make up` creates it in `deploy/dev-ca/`, which git ignores. Its keys are never used anywhere real. | test CA |
 | enrolment | The request in which a new device sends its CSR and gets a claim code. | registration |
 | admin command | A backend CLI command that Oleh runs on the remote host, for example `claim` or `revoke`. | |
 | notification | One push message that tells a person that an alert opened or resolved. | alert |

@@ -1,0 +1,13 @@
+# Topic ACL (ADR 0007 "Broker"). The MQTT username is the client
+# certificate's common name. Rules are deny by default.
+
+# The backend reads every hub's messages.
+user svc-backend
+topic read dolen/v0/+/#
+
+# The broker healthcheck reads only the uptime.
+user svc-health
+topic read $SYS/broker/uptime
+
+# Each hub writes only below its own hub_id. No device reads any topic.
+pattern write dolen/v0/%u/#

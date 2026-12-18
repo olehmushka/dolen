@@ -7,7 +7,7 @@ Contract: [`api/README.md`](../../api/README.md), schemas in [`api/v0/schemas/`]
 ## Prerequisites
 
 - [`uv`](https://docs.astral.sh/uv/) (fetches `paho-mqtt` on first run).
-- The local stack running: `make up` (Mosquitto on `127.0.0.1:1883`).
+- The local stack running: `make up` (Mosquitto on `127.0.0.1:8883`, mTLS only). `make up` also creates the simulator's certificate in `deploy/dev-ca/sim/` and adds its hub to a home.
 
 ## Commands
 
@@ -19,10 +19,10 @@ make sim-outage ARGS="-d 150"    # longer outage
 make sim-power                   # readings every 5 s; type o + Enter (outage), r + Enter (restore), q (quit)
 ```
 
-The Make targets load `MQTT_USER` / `MQTT_PASSWORD` from `.env`. Without Make:
+The Make targets pass the dev CA files in `MQTT_CA_FILE`, `MQTT_CERT_FILE` and `MQTT_KEY_FILE`. Without Make:
 
 ```sh
-set -a; . ./.env; set +a
+export MQTT_CA_FILE=deploy/dev-ca/sim/root_ca.crt MQTT_CERT_FILE=deploy/dev-ca/sim/sim.crt MQTT_KEY_FILE=deploy/dev-ca/sim/sim.key
 uv run scripts/sim-power-node/sim.py outage --duration 20
 uv run scripts/sim-power-node/sim.py run --interval 5
 uv run scripts/sim-power-node/sim.py outage --print -d 0   # JSON lines to stdout, no broker
@@ -31,18 +31,21 @@ uv run scripts/sim-power-node/sim.py outage --print -d 0   # JSON lines to stdou
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--host` | `127.0.0.1` | broker host |
-| `--port` | `$MQTT_PORT` or `1883` | broker port |
-| `--hub` | `hub-dev` | hub id, same as the compose agent |
+| `--port` | `$MQTT_TLS_PORT` or `8883` | broker port |
+| `--cafile` | `$MQTT_CA_FILE` | root CA that the broker certificate must chain to |
+| `--cert` | `$MQTT_CERT_FILE` | client certificate; its common name must equal `--hub` |
+| `--key` | `$MQTT_KEY_FILE` | client private key |
+| `--hub` | `019b3000-0000-7000-8000-00000000d001` | hub id: the dev hub id of the simulator certificate |
 | `--node` | `node-sim-01` | node id |
 | `--interval`, `-i` | `5` | seconds between readings |
 | `--duration`, `-d` | `20` | `outage` only: seconds the outage lasts |
 | `--print` | off | write `{topic, payload}` JSON lines instead of publishing |
 
-Credentials are read only from the environment, never from flags, so they stay out of the process list.
+The broker accepts only mTLS (ADR 0007). The certificate's common name is the MQTT username, and the broker ACL lets it publish only below `dolen/v0/<common name>/`. With another `--hub`, the broker refuses every publish ("not authorized"). The flags take file paths, never key material. `--print` needs no TLS files.
 
 ## What it sends
 
-MQTT 5, QoS 1, retain off; each publish waits for the broker's acknowledgement.
+MQTT 5 over mTLS (TLS 1.2 or newer), QoS 1, retain off; each publish waits for the broker's acknowledgement.
 
 | Topic | When |
 | --- | --- |

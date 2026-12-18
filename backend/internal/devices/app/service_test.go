@@ -50,6 +50,27 @@ func (r *memRepo) UpdateHub(_ context.Context, id domain.HubID, fn func(*domain.
 	return nil
 }
 
+// knownHomes lists the homes InsertHub accepts; testHome and otherHome.
+var knownHomes = map[string]bool{testHome: true, otherHome: true}
+
+const otherHome = "019b2a40-1c2d-7e3f-8a4b-5c6d7e8f9a0c"
+
+func (r *memRepo) InsertHub(_ context.Context, h *domain.Hub) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err != nil {
+		return false, r.err
+	}
+	if !knownHomes[h.HomeID()] {
+		return false, domain.ErrHomeNotFound
+	}
+	if _, ok := r.hubs[h.ID()]; ok {
+		return false, nil
+	}
+	r.hubs[h.ID()] = h
+	return true, nil
+}
+
 func (r *memRepo) GetHub(_ context.Context, id domain.HubID) (*domain.Hub, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -183,5 +204,49 @@ func TestRepoErrorsWrapped(t *testing.T) {
 	}
 	if _, err := svc.ListHubs(ctx); !errors.Is(err, repo.err) {
 		t.Fatalf("err = %v, want wrapped db error", err)
+	}
+}
+
+func TestAddHub(t *testing.T) {
+	ctx := context.Background()
+	const hub = "019b3000-0000-7000-8000-00000000d001"
+	repo := newMemRepo()
+	svc := NewService(repo)
+
+	added, err := svc.AddHub(ctx, hub, testHome, t0)
+	if err != nil || !added {
+		t.Fatalf("first add = %v, %v; want added", added, err)
+	}
+	if got := repo.hubs[hub].HomeID(); got != testHome {
+		t.Fatalf("home = %s", got)
+	}
+	added, err = svc.AddHub(ctx, hub, testHome, t0.Add(time.Hour))
+	if err != nil || added {
+		t.Fatalf("second add = %v, %v; want exists without error", added, err)
+	}
+	if !repo.hubs[hub].FirstSeen().Equal(t0) {
+		t.Fatal("second add changed the stored hub")
+	}
+	if _, err := svc.AddHub(ctx, hub, otherHome, t0); !errors.Is(err, domain.ErrHubInOtherHome) {
+		t.Fatalf("other home: err = %v", err)
+	}
+	if _, err := svc.AddHub(ctx, "019b3000-0000-7000-8000-00000000d002", "019b2a40-0000-7000-8000-000000000000", t0); !errors.Is(err, domain.ErrHomeNotFound) {
+		t.Fatalf("unknown home: err = %v", err)
+	}
+}
+
+func TestAddHubRejectsBadIDs(t *testing.T) {
+	svc := NewService(newMemRepo())
+	for _, c := range []struct{ hub, home string }{
+		{"svc-backend", testHome},                              // service name, not a UUID
+		{"hub-dev", testHome},                                  // M1 style id
+		{"019b3000-0000-4000-8000-00000000d001", testHome},     // UUIDv4
+		{"019B3000-0000-7000-8000-00000000D001", testHome},     // upper case
+		{"019b3000-0000-7000-8000-00000000d001", "not-a-home"}, // bad home
+		{"019b3000-0000-7000-8000-00000000d001", strings.ToUpper(testHome)},
+	} {
+		if _, err := svc.AddHub(context.Background(), c.hub, c.home, t0); !errors.Is(err, domain.ErrInvalidID) {
+			t.Errorf("AddHub(%q, %q): err = %v, want ErrInvalidID", c.hub, c.home, err)
+		}
 	}
 }

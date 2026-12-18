@@ -1,17 +1,21 @@
 #!/bin/sh
-# Builds the broker's password file from MQTT_USER / MQTT_PASSWORD at start,
-# inside the container only, so no hashed or plain password lives in the repo.
+# Copies the broker's TLS files from the read-only mount into a folder that
+# only the mosquitto user can read, then starts the broker (ADR 0007).
+# Mosquitto reads its key as the mosquitto user, also on a reload (SIGHUP).
+# The CRL stays on its shared volume, so a new CRL needs no copy.
 set -eu
 
-: "${MQTT_USER:?MQTT_USER is not set}"
-: "${MQTT_PASSWORD:?MQTT_PASSWORD is not set}"
+src=/dolen/certs-src
+dst=/dolen/certs
+mkdir -p "$dst"
+for f in ca-chain.crt broker.crt broker.key; do
+	[ -r "$src/$f" ] || { echo "entrypoint: missing $src/$f; run scripts/dev-ca/init.sh" >&2; exit 1; }
+	cp "$src/$f" "$dst/$f"
+done
+chown -R mosquitto:mosquitto "$dst" /mosquitto/data
+chmod 0500 "$dst"
+chmod 0400 "$dst"/*
 
-dir=/mosquitto/passwd
-mkdir -p "$dir"
-rm -f "$dir/passwd"
-touch "$dir/passwd"
-chmod 0700 "$dir/passwd"
-mosquitto_passwd -b "$dir/passwd" "$MQTT_USER" "$MQTT_PASSWORD"
-chown -R mosquitto:mosquitto "$dir" /mosquitto/data
+[ -r /dolen/crl/crl.pem ] || { echo "entrypoint: missing /dolen/crl/crl.pem" >&2; exit 1; }
 
 exec mosquitto -c /mosquitto/config/mosquitto.conf

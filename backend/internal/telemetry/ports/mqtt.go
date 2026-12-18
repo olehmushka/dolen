@@ -4,10 +4,13 @@ package ports
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -23,11 +26,18 @@ import (
 
 // MQTTConfig is read from environment variables. Password is a credential:
 // never log it or the whole struct.
+//
+// With mTLS (ADR 0007) the URL is tls://, CAFile holds the only root the
+// backend trusts for the broker, and CertFile and KeyFile hold the backend's
+// own certificate (common name svc-backend), which the broker's ACL reads.
 type MQTTConfig struct {
 	URL      string `env:"MQTT_URL" envDefault:"mqtt://127.0.0.1:1883"`
 	User     string `env:"MQTT_USER"`
 	Password string `env:"MQTT_PASSWORD"`
 	ClientID string `env:"MQTT_CLIENT_ID" envDefault:"dolen-backend"`
+	CAFile   string `env:"MQTT_CA_FILE"`
+	CertFile string `env:"MQTT_CERT_FILE"`
+	KeyFile  string `env:"MQTT_KEY_FILE"`
 }
 
 var clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -42,7 +52,11 @@ func loadMQTTConfig(opts env.Options) (MQTTConfig, error) {
 	if err != nil {
 		return MQTTConfig{}, fmt.Errorf("load mqtt config: %w", err)
 	}
-	if _, err := cfg.serverURL(); err != nil {
+	u, err := cfg.serverURL()
+	if err != nil {
+		return MQTTConfig{}, fmt.Errorf("load mqtt config: %w", err)
+	}
+	if _, err := cfg.tlsConfig(u); err != nil {
 		return MQTTConfig{}, fmt.Errorf("load mqtt config: %w", err)
 	}
 	if !clientIDPattern.MatchString(cfg.ClientID) {
@@ -67,6 +81,47 @@ func (c MQTTConfig) serverURL() (*url.URL, error) {
 		return nil, errors.New("MQTT_URL must not hold credentials; use MQTT_USER and MQTT_PASSWORD")
 	}
 	return u, nil
+}
+
+// tlsConfig builds the client TLS config for a tls:// URL, or returns nil
+// for mqtt://. A tls:// URL needs MQTT_CA_FILE: the backend trusts only the
+// Dolen root for the broker, never the system roots. The client certificate
+// is optional here, but the broker requires one.
+func (c MQTTConfig) tlsConfig(u *url.URL) (*tls.Config, error) {
+	if u.Scheme != "tls" {
+		if c.CAFile != "" || c.CertFile != "" || c.KeyFile != "" {
+			return nil, errors.New("MQTT_CA_FILE, MQTT_CERT_FILE and MQTT_KEY_FILE need a tls:// MQTT_URL")
+		}
+		return nil, nil
+	}
+	if c.CAFile == "" {
+		return nil, errors.New("a tls:// MQTT_URL needs MQTT_CA_FILE")
+	}
+	if (c.CertFile == "") != (c.KeyFile == "") {
+		return nil, errors.New("set MQTT_CERT_FILE and MQTT_KEY_FILE together")
+	}
+	pem, err := os.ReadFile(c.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("read MQTT_CA_FILE: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		return nil, errors.New("MQTT_CA_FILE holds no PEM certificate")
+	}
+	cfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    roots,
+		ServerName: u.Hostname(),
+	}
+	if c.CertFile != "" {
+		// The error names the file but never shows key material.
+		pair, err := tls.LoadX509KeyPair(c.CertFile, c.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load MQTT_CERT_FILE and MQTT_KEY_FILE: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	return cfg, nil
 }
 
 const (
@@ -120,11 +175,18 @@ func RegisterMQTT(lc fx.Lifecycle, cfg MQTTConfig, svc *app.Service, log *slog.L
 			if err != nil {
 				return err
 			}
-			cm, err = autopaho.NewConnection(s.ctx, s.clientConfig(cfg, u))
+			tc, err := cfg.tlsConfig(u)
+			if err != nil {
+				return err
+			}
+			cc := s.clientConfig(cfg, u)
+			cc.TlsCfg = tc
+			cm, err = autopaho.NewConnection(s.ctx, cc)
 			if err != nil {
 				return fmt.Errorf("start mqtt client: %w", err)
 			}
-			log.Info("mqtt subscriber starting", "host", u.Host, "client_id", cfg.ClientID, "filter", domain.SubscribeFilter)
+			log.Info("mqtt subscriber starting", "host", u.Host, "client_id", cfg.ClientID,
+				"filter", domain.SubscribeFilter, "tls", tc != nil, "client_cert", tc != nil && len(tc.Certificates) > 0)
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {

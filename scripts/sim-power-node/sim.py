@@ -12,8 +12,11 @@ started/ended events on command. Contract: api/README.md, api/v0/schemas/.
   uv run scripts/sim-power-node/sim.py outage -d 20     # one outage and restore, then exit
   uv run scripts/sim-power-node/sim.py outage --print   # JSON lines to stdout, no broker
 
-MQTT credentials come only from the MQTT_USER / MQTT_PASSWORD environment
-variables, never from flags, so they do not show up in the process list.
+The broker accepts only mTLS clients (ADR 0007). The simulator connects with
+its own dev CA certificate, whose common name is its hub id; the broker ACL
+lets it publish only below dolen/v0/<hub id>/. `make up` creates the files in
+deploy/dev-ca/sim/; the Make targets pass them in MQTT_CA_FILE,
+MQTT_CERT_FILE and MQTT_KEY_FILE.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import random
 import re
 import secrets
 import signal
+import ssl
 import sys
 import threading
 import time
@@ -34,7 +38,9 @@ from typing import Callable, TextIO
 
 SCHEMA_VERSION = "v0"
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-DEFAULT_HUB = "hub-dev"  # deploy/compose/agent/agent.toml
+# Public dev hub id, a UUIDv7: the common name of the dev CA's simulator
+# certificate (scripts/dev-ca/common.sh, DEV_HUB_ID).
+DEFAULT_HUB = "019b3000-0000-7000-8000-00000000d001"
 DEFAULT_NODE = "node-sim-01"
 
 # --- message building (pure, no I/O) ---------------------------------------
@@ -147,10 +153,18 @@ def print_publisher(out: TextIO) -> Publish:
     return publish
 
 
-class MqttPublisher:
-    """MQTT 5, QoS 1, retain off; waits for PUBACK on every message."""
+def tls_context(cafile: str, certfile: str, keyfile: str) -> ssl.SSLContext:
+    """Client context for mTLS: trusts only cafile, presents certfile."""
+    ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=cafile)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(certfile, keyfile)
+    return ctx
 
-    def __init__(self, host: str, port: int, node: str, timeout: float = 10.0) -> None:
+
+class MqttPublisher:
+    """MQTT 5 over mTLS, QoS 1, retain off; waits for PUBACK on every message."""
+
+    def __init__(self, host: str, port: int, node: str, tls: ssl.SSLContext, timeout: float = 10.0) -> None:
         import paho.mqtt.client as mqtt  # only needed when talking to a broker
 
         self._timeout = timeout
@@ -161,9 +175,7 @@ class MqttPublisher:
             client_id=f"dolen-sim-{node}-{secrets.token_hex(3)}",
             protocol=mqtt.MQTTv5,
         )
-        user = os.environ.get("MQTT_USER")
-        if user:
-            self._client.username_pw_set(user, os.environ.get("MQTT_PASSWORD"))
+        self._client.tls_set_context(tls)
 
         def on_connect(_client, _userdata, _flags, reason_code, _props):
             self._reason = reason_code
@@ -172,6 +184,8 @@ class MqttPublisher:
         self._client.on_connect = on_connect
         try:
             self._client.connect(host, port, keepalive=30)
+        except ssl.SSLError as e:
+            raise RuntimeError(f"TLS handshake with {host}:{port} failed: {e}") from e
         except OSError as e:
             raise RuntimeError(f"cannot reach MQTT broker at {host}:{port}: {e}") from e
         self._client.loop_start()
@@ -300,8 +314,14 @@ def _seconds(minimum: float, strict: bool) -> Callable[[str], float]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--host", default="127.0.0.1", help="MQTT broker host (default 127.0.0.1)")
-    common.add_argument("--port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")),
-                        help="MQTT broker port (default $MQTT_PORT or 1883)")
+    common.add_argument("--port", type=int, default=int(os.environ.get("MQTT_TLS_PORT", "8883")),
+                        help="MQTT broker port (default $MQTT_TLS_PORT or 8883)")
+    common.add_argument("--cafile", default=os.environ.get("MQTT_CA_FILE"),
+                        help="root CA certificate the broker must chain to (default $MQTT_CA_FILE)")
+    common.add_argument("--cert", default=os.environ.get("MQTT_CERT_FILE"),
+                        help="client certificate; its common name must be the hub id (default $MQTT_CERT_FILE)")
+    common.add_argument("--key", default=os.environ.get("MQTT_KEY_FILE"),
+                        help="client private key (default $MQTT_KEY_FILE)")
     common.add_argument("--hub", type=_id_arg, default=DEFAULT_HUB, help=f"hub id (default {DEFAULT_HUB})")
     common.add_argument("--node", type=_id_arg, default=DEFAULT_NODE, help=f"node id (default {DEFAULT_NODE})")
     common.add_argument("--interval", "-i", type=_seconds(0, strict=True), default=5.0,
@@ -327,8 +347,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_only:
         publish: Publish = print_publisher(sys.stdout)
     else:
+        missing = [f for f in ("cafile", "cert", "key") if not getattr(args, f)]
+        if missing:
+            print(f"error: mTLS needs --{', --'.join(missing)} (or MQTT_CA_FILE, MQTT_CERT_FILE, MQTT_KEY_FILE)",
+                  file=sys.stderr)
+            return 2
         try:
-            mqtt_pub = MqttPublisher(args.host, args.port, args.node)
+            tls = tls_context(args.cafile, args.cert, args.key)
+        except (OSError, ssl.SSLError) as e:
+            print(f"error: cannot load TLS files: {e}", file=sys.stderr)
+            return 1
+        try:
+            mqtt_pub = MqttPublisher(args.host, args.port, args.node, tls)
         except RuntimeError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

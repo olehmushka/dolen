@@ -48,7 +48,7 @@ docs/       vision, process, milestones, adr, playbooks, security
 
 Filled in as the stack lands (issues for CI, compose, platform, agent skeleton).
 
-- Local stack (Postgres, Mosquitto, backend, agent): `make up`, `make logs`, `make down` (`V=1` deletes data). Dev creds in `.env` from `.env.example`; see `deploy/README.md`.
+- Local stack (step-ca, Postgres, Mosquitto on mTLS, backend; agent off until row G): `make up`, `make logs`, `make down` (`V=1` deletes data). `make up` makes the throwaway dev CA in gitignored `deploy/dev-ca/`. Revocation test: `make ca-revoke-test`. See `deploy/README.md`.
 - Backend: `http://127.0.0.1:8080/healthz`; env vars and migrations in `backend/README.md`. Go tests: `cd backend && go test -race ./...`.
 - Admin CLI: `docker compose -f deploy/compose/compose.yaml --env-file .env exec backend dolenctl <create-home|create-group|list-homes>`; see `backend/README.md`, homes.
 - Agent: `cd agent && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings`; config and aarch64 cross-build (`make agent-aarch64`) in `agent/README.md`.

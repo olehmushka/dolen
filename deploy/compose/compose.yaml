@@ -1,6 +1,7 @@
-# Local development stack (M1). Started by `make up` from the repo root.
-# Dev-only: credentials come from .env (copied from .env.example), and every
-# host port is bound to 127.0.0.1.
+# Local development stack. Started by `make up` from the repo root.
+# Dev-only: Postgres credentials come from .env (copied from .env.example),
+# MQTT uses mTLS with the throwaway dev CA in deploy/dev-ca (made by
+# scripts/dev-ca/init.sh, ADR 0007), and every host port is bound to 127.0.0.1.
 name: dolen
 
 services:
@@ -23,21 +24,46 @@ services:
       retries: 10
       start_period: 10s
 
+  step-ca:
+    image: smallstep/step-ca:0.31.0   # same tag as scripts/dev-ca/common.sh
+    restart: unless-stopped
+    # Runs as the host user, who owns deploy/dev-ca; make exports these.
+    user: "${DOLEN_UID:-1000}:${DOLEN_GID:-1000}"
+    entrypoint: ["step-ca", "/dev-ca/step/config/ca.json", "--password-file", "/dev-ca/step/password"]
+    environment:
+      STEPPATH: /dev-ca/step
+    ports:
+      - "127.0.0.1:${STEP_CA_PORT:-9000}:9000"
+    volumes:
+      # Same path as in scripts/dev-ca/init.sh: ca.json holds absolute paths.
+      - ../dev-ca/step:/dev-ca/step
+      # scripts/dev-ca/crl.sh writes the broker's CRL here.
+      - ../dev-ca/crl:/dolen/crl
+    healthcheck:
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://localhost:9000", "--root", "/dev-ca/step/certs/root_ca.crt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
   mosquitto:
     image: eclipse-mosquitto:2.1.4-alpine
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/dolen/entrypoint.sh"]
-    environment:
-      MQTT_USER: ${MQTT_USER:?set in .env}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:?set in .env}
     ports:
-      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
+      - "127.0.0.1:${MQTT_TLS_PORT:-8883}:8883"
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
       - ./mosquitto/entrypoint.sh:/dolen/entrypoint.sh:ro
+      - ../dev-ca/broker:/dolen/certs-src:ro
+      - ../dev-ca/crl:/dolen/crl:ro
       - mosquitto-data:/mosquitto/data
+    depends_on:
+      step-ca:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -u \"$$MQTT_USER\" -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3"]
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -p 8883 --cafile /dolen/certs-src/ca-chain.crt --cert /dolen/certs-src/svc-health.crt --key /dolen/certs-src/svc-health.key -t '$$SYS/broker/uptime' -C 1 -W 3"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -53,9 +79,12 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       HTTP_ADDR: ":8080"
       LOG_LEVEL: ${BACKEND_LOG_LEVEL:-info}
-      MQTT_URL: mqtt://mosquitto:1883
-      MQTT_USER: ${MQTT_USER:?set in .env}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:?set in .env}
+      MQTT_URL: tls://mosquitto:8883
+      MQTT_CA_FILE: /etc/dolen/mqtt/root_ca.crt
+      MQTT_CERT_FILE: /etc/dolen/mqtt/svc-backend.crt
+      MQTT_KEY_FILE: /etc/dolen/mqtt/svc-backend.key
+    volumes:
+      - ../dev-ca/backend:/etc/dolen/mqtt:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,14 +100,16 @@ services:
       retries: 10
       start_period: 10s
 
+  # Off by default: the M1 agent speaks plain MQTT only, and the broker is
+  # mTLS-only since #53. Row G (#55) gives the agent a certificate and
+  # removes this profile.
   agent:
+    profiles: ["agent"]
     build:
       context: ../../agent
     image: dolen-agent:dev
     restart: unless-stopped
     environment:
-      MQTT_USER: ${MQTT_USER:?set in .env}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:?set in .env}
       DOLEN_LOG: ${AGENT_LOG:-info}
     volumes:
       - ./agent/agent.toml:/etc/dolen/agent.toml:ro

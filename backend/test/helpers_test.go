@@ -1,14 +1,16 @@
 // Package test holds integration tests that run the real fx app against
-// throwaway Postgres and Mosquitto containers. They skip without Docker;
+// throwaway Postgres and Mosquitto (mTLS) containers. They skip without Docker;
 // `make e2e` runs them and fails instead.
 package test
 
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -25,10 +27,11 @@ import (
 	"github.com/olehmushka/dolen/backend/internal/platform"
 )
 
+// Test hub ids are lowercase UUIDv7s, like paired hubs (ADR 0007). hubID
+// equals the public dev hub id of the simulator.
 const (
-	mqttUser = "test"
-	mqttPass = "test-only"
-	hubID    = "hub-it"
+	hubID  = "019b3000-0000-7000-8000-00000000d001"
+	hubBID = "019b3000-0000-7000-8000-00000000d002"
 )
 
 // startPostgres returns a DSN for a throwaway database.
@@ -52,26 +55,45 @@ func startPostgres(t *testing.T) string {
 	return dsn
 }
 
-// startMosquitto runs the broker with the compose stack's own config and
-// entrypoint, so password auth is tested as deployed. Returns an mqtt:// URL.
-func startMosquitto(t *testing.T) string {
+// testBroker is a Mosquitto container with the deployed config and ACL,
+// on mTLS only (ADR 0007), and the test PKI that it trusts.
+type testBroker struct {
+	URL string // tls://host:port
+	PKI *testPKI
+	Ctr testcontainers.Container
+}
+
+// startMosquitto runs the broker with the compose stack's own config, ACL
+// and entrypoint, so mTLS and the topic ACL are tested as deployed. The
+// broker starts with an empty CRL.
+func startMosquitto(t *testing.T) *testBroker {
 	t.Helper()
 	ctx := context.Background()
 	dir, err := filepath.Abs("../../deploy/compose/mosquitto")
 	if err != nil {
 		t.Fatal(err)
 	}
+	pki := newTestPKI(t)
+	server := pki.Issue("mosquitto")
+	crl := filepath.Join(pki.Dir, "crl.pem")
+	if err := os.WriteFile(crl, pki.CRL(1), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:      "eclipse-mosquitto:2.1.4-alpine",
 			Entrypoint: []string{"/bin/sh", "/dolen/entrypoint.sh"},
-			Env:        map[string]string{"MQTT_USER": mqttUser, "MQTT_PASSWORD": mqttPass},
 			Files: []testcontainers.ContainerFile{
 				{HostFilePath: filepath.Join(dir, "mosquitto.conf"), ContainerFilePath: "/mosquitto/config/mosquitto.conf", FileMode: 0o644},
+				{HostFilePath: filepath.Join(dir, "acl"), ContainerFilePath: "/mosquitto/config/acl", FileMode: 0o644},
 				{HostFilePath: filepath.Join(dir, "entrypoint.sh"), ContainerFilePath: "/dolen/entrypoint.sh", FileMode: 0o755},
+				{HostFilePath: filepath.Join(pki.Dir, "ca-chain.crt"), ContainerFilePath: "/dolen/certs-src/ca-chain.crt", FileMode: 0o644},
+				{HostFilePath: server.CertFile, ContainerFilePath: "/dolen/certs-src/broker.crt", FileMode: 0o644},
+				{HostFilePath: server.KeyFile, ContainerFilePath: "/dolen/certs-src/broker.key", FileMode: 0o600},
+				{HostFilePath: crl, ContainerFilePath: "/dolen/crl/crl.pem", FileMode: 0o644},
 			},
-			ExposedPorts: []string{"1883/tcp"},
-			WaitingFor:   wait.ForListeningPort("1883/tcp").WithStartupTimeout(time.Minute),
+			ExposedPorts: []string{"8883/tcp"},
+			WaitingFor:   wait.ForListeningPort("8883/tcp").WithStartupTimeout(time.Minute),
 		},
 		Started: true,
 	})
@@ -79,38 +101,58 @@ func startMosquitto(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("start mosquitto: %v", err)
 	}
-	ep, err := ctr.PortEndpoint(ctx, "1883/tcp", "mqtt")
+	ep, err := ctr.PortEndpoint(ctx, "8883/tcp", "tls")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ep
+	return &testBroker{URL: ep, PKI: pki, Ctr: ctr}
 }
 
-func newPublisher(t *testing.T, brokerURL string) *autopaho.ConnectionManager {
+// newPublisher connects as the test hub hubID: its certificate's common
+// name is hubID, so the ACL lets it publish below dolen/v0/<hubID>/.
+func newPublisher(t *testing.T, br *testBroker) *autopaho.ConnectionManager {
 	t.Helper()
-	u, err := url.Parse(brokerURL)
+	return newClient(t, br, br.PKI.ClientTLS(br.PKI.Issue(hubID)), "dolen-it-publisher")
+}
+
+// newClient connects with tlsCfg and waits until the broker accepts it.
+func newClient(t *testing.T, br *testBroker, tlsCfg *tls.Config, clientID string) *autopaho.ConnectionManager {
+	t.Helper()
+	cm, err := dial(t, br, tlsCfg, clientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actx, acancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer acancel()
+	if err := cm.AwaitConnection(actx); err != nil {
+		t.Fatalf("%s connect: %v", clientID, err)
+	}
+	return cm
+}
+
+// dial starts a client that keeps retrying in the background. The client
+// stops at test cleanup.
+func dial(t *testing.T, br *testBroker, tlsCfg *tls.Config, clientID string, opts ...func(*autopaho.ClientConfig)) (*autopaho.ConnectionManager, error) {
+	t.Helper()
+	u, err := url.Parse(br.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	cm, err := autopaho.NewConnection(ctx, autopaho.ClientConfig{
+	cfg := autopaho.ClientConfig{
 		ServerUrls:                    []*url.URL{u},
+		TlsCfg:                        tlsCfg,
 		KeepAlive:                     30,
 		CleanStartOnInitialConnection: true,
-		ConnectUsername:               mqttUser,
-		ConnectPassword:               []byte(mqttPass),
-		ClientConfig:                  paho.ClientConfig{ClientID: "dolen-it-publisher"},
-	})
-	if err != nil {
-		t.Fatal(err)
+		ConnectTimeout:                5 * time.Second,
+		ReconnectBackoff:              autopaho.NewConstantBackoff(200 * time.Millisecond),
+		ClientConfig:                  paho.ClientConfig{ClientID: clientID},
 	}
-	actx, acancel := context.WithTimeout(ctx, 30*time.Second)
-	defer acancel()
-	if err := cm.AwaitConnection(actx); err != nil {
-		t.Fatalf("publisher connect: %v", err)
+	for _, o := range opts {
+		o(&cfg)
 	}
-	return cm
+	return autopaho.NewConnection(ctx, cfg)
 }
 
 func publish(t *testing.T, cm *autopaho.ConnectionManager, topic, payload string) {
@@ -190,17 +232,20 @@ func seedHub(t *testing.T, pool *pgxpool.Pool, id string) string {
 
 // startBackend boots platform plus the given context modules against the
 // containers, with the env every test needs and env on top, and seeds the
-// test hub hubID in its own home. The app stops at test cleanup.
-func startBackend(t *testing.T, dsn, broker string, env map[string]string, modules ...fx.Option) backend {
+// test hub hubID in its own home. The backend connects over mTLS as
+// svc-backend. The app stops at test cleanup.
+func startBackend(t *testing.T, dsn string, br *testBroker, env map[string]string, modules ...fx.Option) backend {
 	t.Helper()
+	svc := br.PKI.Issue("svc-backend")
 	base := map[string]string{
 		"DATABASE_URL":   dsn,
 		"HTTP_ADDR":      "127.0.0.1:0",
 		"LOG_FORMAT":     "text",
 		"LOG_LEVEL":      "warn",
-		"MQTT_URL":       broker,
-		"MQTT_USER":      mqttUser,
-		"MQTT_PASSWORD":  mqttPass,
+		"MQTT_URL":       br.URL,
+		"MQTT_CA_FILE":   filepath.Join(br.PKI.Dir, "root_ca.crt"),
+		"MQTT_CERT_FILE": svc.CertFile,
+		"MQTT_KEY_FILE":  svc.KeyFile,
 		"MQTT_CLIENT_ID": "dolen-it-backend",
 	}
 	for k, v := range env {

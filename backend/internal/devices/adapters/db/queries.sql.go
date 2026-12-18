@@ -26,6 +26,33 @@ func (q *Queries) GetHub(ctx context.Context, id string) (Hub, error) {
 	return i, err
 }
 
+const insertHub = `-- name: InsertHub :execrows
+INSERT INTO hubs (id, home_id, first_seen_at, last_seen_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO NOTHING
+`
+
+type InsertHubParams struct {
+	ID          string
+	HomeID      string
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
+}
+
+// Adds a hub to a home. A hub that exists keeps its row (0 rows).
+func (q *Queries) InsertHub(ctx context.Context, arg InsertHubParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertHub,
+		arg.ID,
+		arg.HomeID,
+		arg.FirstSeenAt,
+		arg.LastSeenAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listHubs = `-- name: ListHubs :many
 SELECT id, first_seen_at, last_seen_at, home_id FROM hubs ORDER BY id
 `

@@ -215,3 +215,34 @@ func TestPostgresHubRepository(t *testing.T) {
 		}
 	})
 }
+
+func TestInsertHub(t *testing.T) {
+	repo, pool := newTestRepo(t)
+	ctx := context.Background()
+	var home string
+	if err := pool.QueryRow(ctx, `SELECT id FROM homes ORDER BY id LIMIT 1`).Scan(&home); err != nil {
+		t.Fatal(err)
+	}
+	const id = domain.HubID("019b3000-0000-7000-8000-00000000d001")
+
+	added, err := repo.InsertHub(ctx, domain.NewHub(id, home, t0))
+	if err != nil || !added {
+		t.Fatalf("insert = %v, %v; want added", added, err)
+	}
+	added, err = repo.InsertHub(ctx, domain.NewHub(id, home, t0.Add(time.Hour)))
+	if err != nil || added {
+		t.Fatalf("second insert = %v, %v; want not added", added, err)
+	}
+	h, err := repo.GetHub(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.HomeID() != home || !h.FirstSeen().Equal(t0) {
+		t.Fatalf("stored hub = home %s, first seen %v", h.HomeID(), h.FirstSeen())
+	}
+
+	_, err = repo.InsertHub(ctx, domain.NewHub("019b3000-0000-7000-8000-00000000d002", "019b2a40-0000-7000-8000-000000000000", t0))
+	if !errors.Is(err, domain.ErrHomeNotFound) {
+		t.Fatalf("unknown home: err = %v", err)
+	}
+}
