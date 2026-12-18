@@ -1,6 +1,6 @@
 # Dolen backend. Build context: backend/.
 # Keep in step with the go directive in go.mod.
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
