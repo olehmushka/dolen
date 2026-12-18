@@ -6,4 +6,4 @@ A small hub at home (Raspberry Pi with a UPS HAT, running the Rust agent) watche
 
 ## Direction after M1
 
-Decided by Oleh 2026-12-18. Dolen serves several homes: Oleh's families first, about 5 homes in Ukraine. A person may watch more than one home. The software runs before any hardware is bought, on an always-on machine that the home already has. Dolen stays free to run, has no payments, and does not use Telegram. Plan: [roadmap.md](roadmap.md).
+Decided by Oleh 2026-12-18. Dolen serves several homes: Oleh's families first, about 5 homes in Ukraine. A person may watch more than one home. The software runs in Oleh's home before any hardware is bought. Family homes join with a Pi hub. Dolen stays free to run, has no payments, and does not use Telegram. Plan: [roadmap.md](roadmap.md).

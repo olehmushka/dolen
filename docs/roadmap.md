@@ -4,7 +4,7 @@ Status: draft for Oleh's review, 2026-12-18. Longer version with options and rea
 
 ## Strategy
 
-Dolen gets real data before any hardware is bought. The home agent runs on any always-on Linux machine at home. Work runs on two tracks:
+Dolen gets real data from Oleh's home before any hardware is bought. The home agent runs there on an always-on Linux machine. Family homes have only the router always on, so they join with a Pi hub (H1), decided 2026-12-18. Work runs on two tracks:
 
 - Software track: runs now, one milestone at a time.
 - Hardware track: starts when Oleh buys the hardware. Each step may start after any software milestone.
@@ -22,7 +22,7 @@ Scope limits, decided 2026-12-18:
 | Milestone | Goal | Main parts |
 | --- | --- | --- |
 | [M2](milestones/m02.md) | Secure remote foundation | Oracle Always Free (EU), TLS, own CA and device certificates, claim-code pairing, `home_id` and row-level security, ntfy alerts, home agent packages |
-| M3 | Homes and users | Own passkeys plus Google login, invites, roles and home groups in OpenFGA, web UI (Go templates + htmx, installable PWA), web push, hash-chained audit log, families join |
+| M3 | Homes and users | Own passkeys plus Google login, invites, roles and home groups in OpenFGA, web UI (Go templates + htmx, installable PWA), web push, hash-chained audit log |
 | M4 | Insights and data rights | Monthly ISP report, outage history, power-cut schedule plugin (DTEK first), export and delete, alert escalation, signed releases with SBOM |
 | Later | Mobile app | After the web UI is stable |
 
@@ -30,6 +30,6 @@ Scope limits, decided 2026-12-18:
 
 | Step | Goal |
 | --- | --- |
-| H1 | Pi hub with UPS HAT and RTC; the home agent moves onto it |
+| H1 | Pi hub with UPS HAT and RTC; the home agent moves onto it. Families join here, with an easy install and QR pairing |
 | H2 | ESP32 power node firmware with CT clamp; replaces the simulator |
 | H3 | Signed over-the-air updates; the device refuses downgrades |
