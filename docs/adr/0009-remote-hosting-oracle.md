@@ -24,7 +24,7 @@ Option 1: one Oracle Always Free Arm VM. It is the only free option with enough 
 
 Account and VM:
 1. Oleh creates the account and selects an EU home region at signup. Oracle does not let him change the home region later.
-2. The VM uses 1 OCPU and 6 GB memory, with Ubuntu LTS for Arm. A smaller VM makes normal use stay above the idle limits.
+2. The VM uses 1 OCPU and 6 GB memory, with Ubuntu LTS for Arm (Oleh agreed on 2026-12-18). A smaller VM makes normal use stay above the idle limits.
 3. The playbook sets Postgres memory so that the VM uses more than 20% of its memory.
 4. The boot volume is 50 GB. Data is on a separate block volume, inside the 200 GB limit.
 
@@ -38,7 +38,7 @@ Network and TLS:
 1. The Oracle security list and the host firewall both allow only TCP 22, 443 and 8883, and 9000 for `step-ca`.
 2. SSH accepts keys only. Password login and root login are off.
 3. Caddy ends public TLS on 443 for the backend enrol API and for ntfy. It gets Let's Encrypt certificates with the TLS-ALPN challenge, so port 80 stays closed.
-4. Public TLS needs a domain name. Oleh chooses a domain he owns or a free subdomain from deSEC (`dedyn.io`, a non-profit in Germany).
+4. Public TLS needs a domain name. Dolen uses a free subdomain from deSEC (`dedyn.io`, a non-profit in Germany). Oleh decided this on 2026-12-18.
 5. Mosquitto listens on 8883 with mTLS and a server certificate from the Dolen intermediate CA (ADR 0007).
 6. `step-ca` listens on 9000 for renewal and the root certificate only. It has one provisioner, and only the backend holds its key.
 7. Postgres, the backend HTTP port, the ntfy admin API and all other ports bind only to the internal Docker network or `127.0.0.1`.
@@ -61,7 +61,7 @@ What a Claude thread may and must not do:
 
 ## Consequences
 - Easier: one VM and one compose file, the same as the local stack; a restore needs only the playbook and the backup.
-- Harder: Oracle can change the free limits again or reclaim the VM. The fallback is a restore from backup to a new VM, then a DNS change.
+- Harder: Oracle can change the free limits again or reclaim the VM. The fallback is a restore from backup to a new VM, then a DNS change at deSEC.
 - Harder: the remote host is a single point of failure. A check from outside the remote host is a later item.
 - Glossary: adds remote host and playbook.
 - Checklist: changes T1 (firewall and listeners on the remote host), T4 (Postgres stays on the internal network) and U4 (digests now).
